@@ -1,0 +1,13 @@
+providers:
+  groq:
+    baseUrl: https://api.groq.com/openai/v1
+    apiKey: GROQ_API_KEY
+    models:
+      - id: whisper-large-v3-turbo
+        name: Whisper Large V3 Turbo
+        api: openai-transcriptions
+        kind: stt
+      - id: whisper-large-v3
+        name: Whisper Large V3
+        api: openai-transcriptions
+        kind: stt

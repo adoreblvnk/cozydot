@@ -17,7 +17,6 @@ packages:
       - fzf
       - gh
       - jq
-      - opencode
       - oxfmt
       - oxlint
       - panache

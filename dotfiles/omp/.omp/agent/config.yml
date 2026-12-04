@@ -1,0 +1,49 @@
+# source: PI_CODING_AGENT_DIR="$(mktemp -d)" omp config list --json | yq -p json '.[] | select(.value != null) as $i ireduce ({}; setpath($i | key | split("."); $i.value))'
+# version: omp 19.4.1
+# notes:
+#   - set modelRoles for your configured providers
+modelRoles:
+  default: null   # primary coding model
+  smol: null      # fast/cheap model for background tasks
+  slow: null      # reasoning model for complex tasks
+  tiny: null      # lightweight model for titles & small tasks
+  web: null       # web search/fetch model (e.g. web/firecrawl)
+  dictation: null # speech-to-text model (e.g. groq/whisper-large-v3-turbo with models.yml & GROQ_API_KEY)
+setupVersion: 3
+composer:
+  predictions: false
+tui:
+  reactions: false
+display:
+  smoothStreaming: false
+recap:
+  enabled: false
+providers:
+  cacheWarming: streaming
+defaultThinkingLevel: auto
+model:
+  toolCallLoopGuard:
+    exemptTools: [ wait ]
+retry:
+  waitForUsageReset: true
+telemetry:
+  otlpExportEnabled: false
+memory:
+  backend: local
+autolearn:
+  enabled: true
+  minToolCalls: 15
+dev:
+  autoqaConsent: denied
+eval:
+  tools:
+    enabled: true
+task:
+  enableEffort: true
+  maxRecursionDepth: 2
+  completionProbe: false
+title:
+  generator: tiny
+  refreshOnReplan: false
+stt:
+  enabled: true

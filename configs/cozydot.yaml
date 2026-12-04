@@ -21,7 +21,6 @@ packages:
       - fzf
       - gh
       - jq
-      - opencode
       - oxfmt
       - oxlint
       - panache
@@ -152,7 +151,7 @@ dotfiles:
       - bottom
       - fastfetch
       - gnupg
-      - opencode
+      - omp
       - starship
       - wezterm
       - yazi

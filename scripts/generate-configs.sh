@@ -73,7 +73,6 @@ generate_vm() {
       "fzf",
       "gh",
       "jq",
-      "opencode",
       "oxfmt",
       "oxlint",
       "panache",
@@ -91,7 +90,7 @@ generate_vm() {
       "wezterm"
     ] |
     .tools.npm = [] |
-    .dotfiles.packages.all -= ["bottom", "opencode", "yazi"] |
+    .dotfiles.packages.all -= ["bottom", "omp", "yazi"] |
     .integrations.skills = [] |
     .integrations.linux = {}
   ' "$BASE"
