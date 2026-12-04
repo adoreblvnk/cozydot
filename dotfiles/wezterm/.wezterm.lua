@@ -1,3 +1,8 @@
+-- version: wezterm 20260805-104032-4b1c3c15
+-- notes:
+--   - no example config file
+--   - Catppuccin Mocha/Latte auto-switching
+
 local wezterm = require 'wezterm'
 local act = wezterm.action
 local config = wezterm.config_builder()

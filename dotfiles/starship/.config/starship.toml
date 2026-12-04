@@ -1,4 +1,6 @@
 # source: https://github.com/catppuccin/starship/blob/main/starship.toml
+# version: starship 1.27.0
+
 # Get editor completions based on the config schema
 "$schema" = 'https://starship.rs/config-schema.json'
 

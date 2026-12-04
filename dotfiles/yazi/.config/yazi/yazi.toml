@@ -1,4 +1,7 @@
 # source: https://github.com/sxyazi/yazi/tree/shipped/yazi-config/preset
+# version: yazi 26.9.1
+# notes:
+#   - 1:3:4 column ratio & show_hidden enabled
 
 # A TOML linter such as https://github.com/tombi-toml/tombi can use this schema to validate your config.
 # If you encounter any issues, please make an issue at https://github.com/yazi-rs/schemas.
