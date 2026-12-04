@@ -23,7 +23,7 @@ pub(crate) fn apply(stow_dir: &Path, packages: &[String], replace: bool) -> Resu
     let home = host::home()?;
     let stow_path = stow_dir.to_str().context("stow directory path is not UTF-8")?;
     let home_path = home.to_str().context("home directory path is not UTF-8")?;
-    let mut args = vec!["--dir", stow_path, "--target", home_path];
+    let mut args = vec!["--no-folding", "--dir", stow_path, "--target", home_path];
     if !replace {
         // simulate first so conflicts fail before Stow mutates the home directory
         let mut check_args = args.clone();
@@ -44,7 +44,7 @@ pub(crate) fn apply(stow_dir: &Path, packages: &[String], replace: bool) -> Resu
     }
 
     if packages.iter().any(|package| package == "gnupg") {
-        // keep GnuPG state outside the repository by preventing Stow from folding this directory
+        // ensure ~/.gnupg exists as a real directory with 0700 permissions before Stow links into it
         let target = home.join(".gnupg");
         fs::create_dir_all(&target).context("create GnuPG home")?;
         // require ~/.gnupg to be a non-symlink dir
