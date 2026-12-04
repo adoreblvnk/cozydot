@@ -1,5 +1,7 @@
 // source: https://github.com/zed-industries/zed/blob/main/assets/settings/default.json
+// version: zed 1.30.2
 {
+  "cli_default_open_behavior": "new_window",
   "icon_theme": {
     "mode": "system",
     "light": "Zed (Default)",
@@ -65,7 +67,7 @@
       "formatter": {
         "external": {
           "command": "panache",
-          "arguments": ["--stdin-filename", "{buffer_path}", "format"]
+          "arguments": ["--stdin-filename", "{buffer_path}", "format", "-o", "wrap=preserve"]
         }
       }
     },
