@@ -118,6 +118,17 @@ fn backup_conflicts(home: &Path, conflicts: &[(String, PathBuf)]) -> Result<()> 
     Ok(())
 }
 
+/// Remove Stow links for `packages` from $HOME, keeping their files in `stow_dir`
+pub(crate) fn unstow(stow_dir: &Path, packages: &[String]) -> Result<()> {
+    let home = host::home()?;
+    let stow_path = stow_dir.to_str().context("stow directory path is not UTF-8")?;
+    let home_path = home.to_str().context("home directory path is not UTF-8")?;
+    let mut args = vec!["--no-folding", "--dir", stow_path, "--target", home_path, "-D"];
+    args.extend(packages.iter().map(String::as_str));
+    host::run("stow package removal", "stow", args)?;
+    Ok(())
+}
+
 pub(crate) fn unlink(stow_dir: &Path, packages: &[String]) -> Result<()> {
     let stow_dir =
         fs::canonicalize(stow_dir).with_context(|| format!("canonicalize stow directory {}", stow_dir.display()))?;
@@ -134,7 +145,7 @@ pub(crate) fn unlink(stow_dir: &Path, packages: &[String]) -> Result<()> {
     Ok(())
 }
 
-// traverse package tree & unfold Stow directory symlinks or match leaf symlinks
+// traverse package tree & unfold Stow directory symlinks / match leaf symlinks
 fn materialize_tree(source: &Path, target: &Path, unfolded: bool) -> Result<()> {
     let source_meta =
         fs::symlink_metadata(source).with_context(|| format!("read dotfiles source metadata {}", source.display()))?;

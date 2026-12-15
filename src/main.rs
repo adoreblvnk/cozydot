@@ -1,17 +1,18 @@
-//! Provision Linux & macOS from one config.
+//! Provision Linux & macOS from one config
 
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use clap::{CommandFactory, Parser, Subcommand};
-use std::{io, path::PathBuf};
 
 use crate::style::ERROR;
 
+mod bundle;
 mod config;
-mod init;
+mod config_edit;
 mod operations;
 mod paths;
 mod platform;
 mod spinner;
+mod stage;
 mod style;
 mod workflow;
 
@@ -24,58 +25,66 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Initialize config & bundled dotfiles.
-    Init {
-        /// Select a config preset.
-        #[arg(long, value_enum, default_value = "cozydot")]
-        preset: init::Preset,
-        /// Overwrite existing configuration and dotfiles.
-        #[arg(short, long)]
-        force: bool,
-    },
-    /// Validate active config.
+    /// Validate config.yaml merged over the defaults
     Check,
-    /// Apply active config to this host.
-    Apply,
-    /// Apply configured dotfiles.
-    Dotfiles {
-        /// Back up conflicts before replacing them with cozydot links.
-        #[arg(short = 'r', long, conflicts_with = "unlink")]
-        replace: bool,
-        /// Replace managed symlinks in $HOME with standalone copies of target files.
-        #[arg(short = 'u', long, visible_alias = "unmanage")]
-        unlink: bool,
+    /// Apply config to this host, every stage / 1 stage
+    Apply {
+        /// Run only this stage, installing the commands it needs
+        #[arg(value_enum)]
+        stage: Option<stage::Stage>,
+        /// Dotfile packages / skills for the `dotfiles` & `skills` stages
+        #[arg(requires = "stage")]
+        items: Vec<String>,
     },
-    /// Update configured software.
+    /// Replace dotfile symlinks in $HOME with standalone copies & stop managing them
+    Unlink {
+        /// Dotfile packages to unlink, every configured package when omitted
+        packages: Vec<String>,
+    },
+    /// Update configured software
     Update {
-        /// Update only the cozydot binary.
+        /// Update only the cozydot binary
         #[arg(long = "self")]
         self_only: bool,
+    },
+    /// Read & write config.yaml
+    #[command(subcommand)]
+    Config(ConfigCommand),
+}
+
+#[derive(Debug, Subcommand)]
+enum ConfigCommand {
+    /// Print config.yaml merged over the defaults / 1 dotted key such as `dotfiles.replace`
+    Get {
+        /// Dotted key such as `packages.linux.apt`, the whole config when omitted
+        key: Option<String>,
+    },
+    /// Set a dotted key in config.yaml, keeping its comments & formatting
+    Set {
+        /// Dotted key path such as `dotfiles.replace`
+        key: String,
+        /// Value parsed as YAML, eg `false`, `lts`, `[a, b]`, `{update: true}` / `null`
+        value: String,
+    },
+    /// Write a bundled preset as config.yaml
+    Use {
+        #[arg(value_enum)]
+        preset: bundle::Preset,
     },
 }
 
 struct ActiveHost {
-    config_dir: PathBuf,
     config: config::Config,
     platform: platform::Platform,
 }
 
 impl ActiveHost {
     fn load() -> Result<Self> {
-        let config_dir = paths::config_dir()?;
-        let path = config_dir.join("cozydot.yaml");
-        let config = match config::Config::load(&path) {
-            Err(error)
-                if error.downcast_ref::<io::Error>().is_some_and(|error| error.kind() == io::ErrorKind::NotFound) =>
-            {
-                Err(anyhow!("active config not found at {}; run `cozydot init`", path.display()))
-            }
-            result => result,
-        }?;
+        let config = config::Config::load(&paths::config_path()?)?;
         let platform = platform::Platform::detect()?;
         // check uses this path too, so host-dependent config errors fail before mutation
         config.validate_for_platform(&platform)?;
-        Ok(Self { config_dir, config, platform })
+        Ok(Self { config, platform })
     }
 }
 
@@ -87,25 +96,30 @@ fn main() {
             return Ok(());
         };
         match command {
-            Command::Init { preset, force } => {
-                println!("Initialized cozydot at {}", init::init(preset, force)?.display())
-            }
             Command::Check => {
-                let host = ActiveHost::load()?;
-                println!("Validated {}", host.config_dir.join("cozydot.yaml").display());
+                ActiveHost::load()?;
+                println!("Validated {}", paths::config_path()?.display());
             }
-            Command::Apply => {
+            Command::Apply { stage, items } => {
                 let host = ActiveHost::load()?;
-                workflow::apply(&host.config, &host.platform, &host.config_dir.join("dotfiles"))?;
+                workflow::apply(&host.config, &host.platform, stage, &items)?;
             }
-            Command::Dotfiles { replace, unlink } => {
+            Command::Unlink { packages } => {
                 let host = ActiveHost::load()?;
-                workflow::dotfiles(&host.config, &host.platform, &host.config_dir.join("dotfiles"), replace, unlink)?;
+                workflow::unlink(&host.config, &host.platform, &packages)?;
             }
-            Command::Update { self_only: true } => operations::self_update()?,
+            Command::Update { self_only: true } => _ = operations::self_update()?,
             Command::Update { self_only: false } => {
                 let host = ActiveHost::load()?;
                 workflow::update(&host.config, &host.platform)?;
+            }
+            Command::Config(ConfigCommand::Use { preset }) => {
+                println!("Wrote {}", bundle::use_preset(preset)?.display());
+            }
+            Command::Config(ConfigCommand::Get { key }) => print!("{}", config_edit::get(key.as_deref())?),
+            Command::Config(ConfigCommand::Set { key, value }) => {
+                config_edit::set(&key, &value)?;
+                println!("Wrote {}", paths::config_path()?.display());
             }
         }
         Ok(())

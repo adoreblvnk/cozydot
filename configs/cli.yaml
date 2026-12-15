@@ -1,40 +1,6 @@
-version: 1
-system:
-  debian: {sudo_group: true}
-  ubuntu:
-    unattended_upgrades: disabled
-    snapd: disabled
-    restricted_extras: true
-  macos:
-    xcode: {command_line_tools: true}
+# for headless / WSL setups
 packages:
-  homebrew:
-    formulae:
-      - bat
-      - bottom
-      - can1357/tap/omp
-      - cmake
-      - dust
-      - eza
-      - fastfetch
-      - fd
-      - fzf
-      - gh
-      - jq
-      - oxfmt
-      - oxlint
-      - panache
-      - presenterm
-      - resvg
-      - sevenzip
-      - shfmt
-      - starship
-      - tlrc
-      - tokei
-      - yazi
-      - yq
-      - zoxide
-    casks: []
+  homebrew: { casks: [] }
   linux:
     apt:
       install:
@@ -48,7 +14,7 @@ packages:
         - vim
         - wl-clipboard
       repos: []
-    flatpak: []
+    flatpak: { apps: [], update: false }
     binaries:
       - name: git-credential-manager
         format: deb
@@ -56,66 +22,10 @@ packages:
           x86_64: https://github.com/git-ecosystem/git-credential-manager/releases/download/v2.9.1/gcm-linux-x64-2.9.1.deb
           aarch64: https://github.com/git-ecosystem/git-credential-manager/releases/download/v2.9.1/gcm-linux-arm64-2.9.1.deb
   macos:
-    homebrew:
-      formulae:
-        - ffmpeg
-        - imagemagick
-        - openjdk
-        - pass
-        - vim
-        - zsh-autosuggestions
-        - zsh-syntax-highlighting
-      casks:
-        - git-credential-manager
-tools:
-  rust: stable
-  node: lts
-  python: "3"
-  go: latest
-  npm: ["@slidev/cli", firecrawl-cli, skills]
-fonts:
-  nerd: [GeistMono]
+    homebrew: { casks: [git-credential-manager] }
 dotfiles:
-  replace: true
-  packages:
-    all:
-      - bat
-      - bottom
-      - fastfetch
-      - gnupg
-      - omp
-      - starship
-      - yazi
-    linux: [bash, git-linux]
-    macos: [git-macos, zsh]
-integrations:
-  skills:
-    - addyosmani/web-quality-skills@accessibility
-    - addyosmani/web-quality-skills@web-quality-audit
-    - adoreblvnk/cozydot@md-to-pdf
-    - astral-sh/claude-code-plugins@uv
-    - firecrawl/cli@firecrawl
-    - mattpocock/skills@writing-for-agents
-    - microsoft/playwright-cli@playwright-cli
-    - multica-ai/andrej-karpathy-skills@karpathy-guidelines
-    - pbakaus/impeccable@impeccable
-    - slidevjs/slidev@slidev
-    - upstash/context7@find-docs
-    - vercel-labs/skills@find-skills
-    - xberg-io/xberg@xberg
-    - yamadashy/repomix@repomix-explorer
-  linux: {}
-updates:
-  cozydot: true
-  packages:
-    homebrew: true
-    linux:
-      apt: upgrade
-      flatpak: false
-  tools:
-    rust: true
-    node: true
-    python: true
-    go: true
-    npm: true
-  fonts: false
+  all: [bat, bottom, fastfetch, gnupg, omp, starship, yazi]
+  linux: [bash, git-linux]
+  macos: [git-macos, zsh]
+programs: null
+desktop: null

@@ -64,12 +64,13 @@ fn processed_key(url: &str, preserve_armor: bool) -> Result<Vec<u8>> {
 
     let binary_keyring = temp_path("repo-key-binary", ".gpg")?;
     let key_path = binary_keyring.to_str().context("binary keyring path is not UTF-8")?;
-    let args = ["--no-options", "--batch", "--yes", "--output", key_path, "--dearmor", downloaded_path];
+    // gpg creates a missing ~/.gnupg with 0700 permissions
+    let args = ["--batch", "--yes", "--output", key_path, "--dearmor", downloaded_path];
     host::run("repo key conversion", "gpg", args)?;
 
-    // parsing proves download contains a public key; configured URL remains identity trust boundary
+    // parsing proves the download holds a public key while the configured URL stays the trust boundary
     let no_default = "--no-default-keyring";
-    let args = ["--no-options", "--batch", no_default, "--keyring", key_path, "--with-colons", "--list-keys"];
+    let args = ["--batch", no_default, "--keyring", key_path, "--with-colons", "--list-keys"];
     let key_list = host::run("repo key validation", "gpg", args)?;
     let mut lines = key_list.stdout.split(|byte| *byte == b'\n');
     let public_key = lines.any(|line| line.strip_prefix(b"pub:").is_some_and(|fields| !fields.is_empty()));
@@ -122,7 +123,7 @@ pub(crate) mod debian_components {
         if replacement == original {
             return Ok(());
         }
-        // catch changes since first read before replacing file; this isn't a lock
+        // catch edits since the 1st read before replacing the file
         ensure!(fs::read_to_string(DEB822_SOURCE)? == original, "Debian APT source changed concurrently before write");
         privileged_file::write_atomic(Path::new(DEB822_SOURCE), replacement.as_bytes(), "Debian APT component write")?;
         Ok(())

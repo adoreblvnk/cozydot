@@ -1,37 +1,25 @@
-//! Sandbox shared by the integration tests, modeled on fd's testenv.
+//! Sandbox shared by the integration tests, modeled on fd's testenv
 
-use std::{env, fs, os::unix::fs::PermissionsExt, path::PathBuf};
+use std::{env, fs, path::PathBuf};
 
 use assert_cmd::Command;
 
-pub const MINIMAL_CONFIG: &str = r#"version: 1
-system:
-  macos:
-    xcode: {}
+/// Config with every default stage emptied so tests opt in to what they exercise
+pub const MINIMAL_CONFIG: &str = r#"system: null
 packages:
-  homebrew:
-    formulae: []
-    casks: []
-  linux: {}
+  homebrew: {formulae: [], casks: []}
+  linux:
+    apt: {install: [], repos: []}
+    flatpak: {apps: []}
+    binaries: []
   macos:
-    homebrew:
-      formulae: []
-      casks: []
-tools: {}
-fonts: {}
-dotfiles:
-  packages:
-    all: []
-    linux: []
-    macos: []
-integrations:
-  linux: {}
-updates:
-  packages:
-    homebrew: false
-    linux: {}
-  tools: {}
-  fonts: false
+    homebrew: {formulae: [], casks: []}
+tools: null
+fonts: null
+dotfiles: {all: [], linux: [], macos: []}
+skills: []
+programs: null
+desktop: null
 "#;
 
 pub struct TestEnv {
@@ -63,6 +51,10 @@ impl TestEnv {
         &self.home
     }
 
+    pub fn data_home(&self) -> PathBuf {
+        self.temp.path().join("data")
+    }
+
     pub fn state_home(&self) -> PathBuf {
         self.temp.path().join("state")
     }
@@ -74,6 +66,7 @@ impl TestEnv {
             .env("HOME", &self.home)
             .env("XDG_CONFIG_HOME", self.temp.path())
             .env("XDG_STATE_HOME", self.state_home())
+            .env("XDG_DATA_HOME", self.data_home())
             .env("XDG_CURRENT_DESKTOP", "");
         if self.bin.exists() {
             command.env("PATH", self.mocked_path());
@@ -92,14 +85,14 @@ impl TestEnv {
     pub fn mock(&self, name: &str, body: &str) {
         let path = self.bin.join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(&path, body).unwrap();
-        let mut perms = fs::metadata(&path).unwrap().permissions();
-        perms.set_mode(0o755);
-        fs::set_permissions(&path, perms).unwrap();
+        // a child shell writes the script, so no test thread holds a write handle that a concurrent fork inherits
+        let script = "printf %s \"$2\" > \"$1\" && chmod 755 \"$1\"";
+        let status = std::process::Command::new("sh").args(["-c", script, "sh"]).arg(&path).arg(body).status().unwrap();
+        assert!(status.success(), "write mock {}", path.display());
     }
 
     pub fn write_config(&self, config: &str) {
         fs::create_dir_all(self.temp.path().join("cozydot")).unwrap();
-        fs::write(self.temp.path().join("cozydot/cozydot.yaml"), config).unwrap();
+        fs::write(self.temp.path().join("cozydot/config.yaml"), config).unwrap();
     }
 }

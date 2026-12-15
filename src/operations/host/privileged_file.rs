@@ -31,7 +31,7 @@ pub(crate) fn write_atomic(destination: &Path, contents: &[u8], label: &str) -> 
         Ok(())
     })();
     if result.is_err() {
-        // preserve the original failure; stale staging cleanup is best effort
+        // staging cleanup is best effort so the original failure is kept
         let _ = output("sudo", ["rm", "-f", "--", staged_path]);
     }
     result

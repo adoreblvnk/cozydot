@@ -1,4 +1,4 @@
-//! In-place terminal spinner for step status reporting.
+//! In-place terminal spinner for step status reporting
 
 use anyhow::{Context, Result};
 use std::{

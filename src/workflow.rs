@@ -1,14 +1,14 @@
-//! Derive prerequisites & run each platform's operations in dependency order.
+//! Derive prerequisites & run each platform's operations in dependency order
 
 use crate::{
     config::{
-        AptArch, BinaryFormat, Config, Dotfiles, Enablement, Gnome, Integrations, LinuxDesktop, LinuxIntegrations,
-        MacosDesktop, Theme, ToolUpdates, Tools, select_distro_uri, select_repo_codename,
+        AptArch, BinaryFormat, Config, Enablement, Gnome, LinuxDesktop, LinuxPrograms, MacosDesktop, Tools,
+        select_distro_uri, select_repo_codename,
     },
     operations::{
         desktop::{fonts, gnome, macos as macos_defaults},
         dotfiles,
-        host::{self, sudo, users},
+        host::{self, git_identity, sudo, users},
         integrations::{docker, skills},
         packages::{apt, binary, flatpak, homebrew, npm, snapd},
         self_update,
@@ -16,9 +16,15 @@ use crate::{
     },
     platform::{Arch, Distro, Platform, PlatformIdentity},
     spinner::run,
+    stage::Stage,
+    style::{ERROR, WARNING},
 };
-use anyhow::{Result, ensure};
-use std::path::Path;
+use anyhow::{Context, Result, ensure};
+use clap::ValueEnum;
+use std::{os::unix::process::CommandExt, path::PathBuf, process::Command};
+
+// set by `update` when it re-runs itself after installing a new binary
+const SELF_UPDATED: &str = "COZYDOT_SELF_UPDATED";
 
 const APT_PREREQS: [&str; 10] = [
     "build-essential",
@@ -33,49 +39,213 @@ const APT_PREREQS: [&str; 10] = [
     "xz-utils",
 ];
 
-pub fn apply(config: &Config, platform: &Platform, dotfiles_root: &Path) -> Result<()> {
+/// Run every stage / only `stage` with `items`
+/// A failed stage skips the stages that depend on it
+pub fn apply(config: &Config, platform: &Platform, stage: Option<Stage>, items: &[String]) -> Result<()> {
     host::home()?;
-    match platform.identity {
-        PlatformIdentity::Macos => macos_apply(config, platform, dotfiles_root),
-        PlatformIdentity::Linux { .. } => linux_apply(config, platform, dotfiles_root),
+    let Some(stage) = stage else {
+        // a full run includes system & packages, which need sudo
+        sudo::validate_access("sudo access")?;
+        let mut failed: Vec<Stage> = Vec::new();
+        let mut skipped: Vec<Stage> = Vec::new();
+        for &stage in Stage::value_variants() {
+            let blocked =
+                stage.depends_on().filter(|dependency| failed.contains(dependency) || skipped.contains(dependency));
+            if let Some(dependency) = blocked {
+                anstream::eprintln!("{WARNING}skipped:{WARNING:#} {} needs {}", stage.name(), dependency.name());
+                skipped.push(stage);
+                continue;
+            }
+            if let Err(error) = run_stage(config, platform, stage, &[]) {
+                anstream::eprintln!("{ERROR}error:{ERROR:#} {} stage failed: {error:#}", stage.name());
+                failed.push(stage);
+            }
+        }
+        git_identity::check()?;
+        let names = |stages: &[Stage]| stages.iter().map(|stage| stage.name()).collect::<Vec<_>>().join(", ");
+        let skipped = if skipped.is_empty() { "none".to_owned() } else { names(&skipped) };
+        ensure!(failed.is_empty(), "failed: {}, skipped: {skipped}", names(&failed));
+        return Ok(());
+    };
+    ensure!(
+        items.is_empty() || matches!(stage, Stage::Dotfiles | Stage::Skills),
+        "`{}` takes no items, only `dotfiles` & `skills` do",
+        stage.name()
+    );
+    // check items before installing anything for them
+    match stage {
+        Stage::Dotfiles => _ = selected_packages(config, platform, items)?,
+        Stage::Skills => _ = selected_skills(&config.skills, items)?,
+        _ => {}
+    }
+    let missing: Vec<&str> =
+        stage.commands().iter().copied().filter(|command| !host::has_executable_on_path(command)).collect();
+    // npx installs into $HOME via fnm, other commands via apt
+    let apt_needed = platform.identity != PlatformIdentity::Macos && missing.iter().any(|command| *command != "npx");
+    if stage.needs_sudo() || apt_needed {
+        sudo::validate_access("sudo access")?;
+    }
+    install_commands(config, platform, &missing)?;
+    run_stage(config, platform, stage, items)
+}
+
+fn run_stage(config: &Config, platform: &Platform, stage: Stage, items: &[String]) -> Result<()> {
+    let macos = platform.identity == PlatformIdentity::Macos;
+    match stage {
+        Stage::System if macos => macos_system(config),
+        Stage::System => linux_system(config, platform),
+        Stage::Packages if macos => macos_packages(config),
+        Stage::Packages => linux_packages(config, platform),
+        Stage::Tools => apply_tools(&config.tools, platform.arch),
+        Stage::Fonts => apply_fonts(&config.fonts.nerd),
+        Stage::Dotfiles => dotfiles(config, platform, items),
+        Stage::Skills => apply_skills(&selected_skills(&config.skills, items)?),
+        Stage::Programs if macos => Ok(()),
+        Stage::Programs => linux_programs(&config.programs.linux),
+        Stage::Desktop if macos => macos_desktop(config),
+        Stage::Desktop => linux_desktop(config),
     }
 }
 
-pub fn dotfiles(config: &Config, platform: &Platform, root: &Path, replace: bool, unlink: bool) -> Result<()> {
-    let platform_packages = match platform.identity {
-        PlatformIdentity::Macos => &config.dotfiles.packages.macos,
-        PlatformIdentity::Linux { .. } => &config.dotfiles.packages.linux,
-    };
-    if let Some(packages) = dotfile_packages(&config.dotfiles, platform_packages) {
-        host::home()?;
-        if unlink {
-            run("Unlinking", "dotfiles", || dotfiles::unlink(root, &packages))?;
-        } else {
-            run("Applying", "dotfiles", || dotfiles::apply(root, &packages, replace || config.dotfiles.replace))?;
+// install only what 1 stage needs, never the whole packages stage
+fn install_commands(config: &Config, platform: &Platform, missing: &[&str]) -> Result<()> {
+    let macos = platform.identity == PlatformIdentity::Macos;
+    let mut apt_packages = Vec::new();
+    for &command in missing {
+        match command {
+            "npx" => {
+                if !fnm::is_installed()? {
+                    run("Installing", "fnm", fnm::install)?;
+                }
+                let selector = config.tools.node.as_deref().unwrap_or("lts");
+                if !fnm::is_version_installed(selector)? {
+                    run("Installing", "Node.js", || fnm::install_version(selector))?;
+                }
+            }
+            "stow" if macos => run("Installing", "stow", || homebrew::install_packages(&["stow".into()], &[]))?,
+            "fc-cache" => apt_packages.push("fontconfig".to_owned()),
+            command => apt_packages.push(command.to_owned()),
         }
+    }
+    if !apt_packages.is_empty() {
+        run("Updating", "APT package metadata", apt::update)?;
+        run("Installing", &apt_packages.join(", "), || apt::install(&apt_packages))?;
     }
     Ok(())
 }
 
+// an item matches a whole `owner/repo@skill` entry or the skill name after `@`
+fn selected_skills(skills: &[String], items: &[String]) -> Result<Vec<String>> {
+    if items.is_empty() {
+        return Ok(skills.to_vec());
+    }
+    let mut selected = Vec::new();
+    for item in items {
+        let entry =
+            skills.iter().find(|entry| *entry == item || entry.rsplit_once('@').is_some_and(|(_, name)| name == item));
+        let entry =
+            entry.with_context(|| format!("skill {item:?} is not configured, see `cozydot config get skills`"))?;
+        selected.push(entry.clone());
+    }
+    Ok(selected)
+}
+
+/// Link configured dotfile packages / only `items`
+pub fn dotfiles(config: &Config, platform: &Platform, items: &[String]) -> Result<()> {
+    let replace = config.dotfiles.replace;
+    for (dir, packages) in dotfile_sources(&selected_packages(config, platform, items)?)? {
+        run("Applying", "dotfiles", || dotfiles::apply(&dir, &packages, replace))?;
+    }
+    Ok(())
+}
+
+/// Copy configured dotfile packages / only `items` into $HOME & stop managing them
+pub fn unlink(config: &Config, platform: &Platform, items: &[String]) -> Result<()> {
+    for (dir, packages) in dotfile_sources(&selected_packages(config, platform, items)?)? {
+        run("Unlinking", "dotfiles", || dotfiles::unlink(&dir, &packages))?;
+    }
+    let backups = crate::paths::state_home()?.join("cozydot/dotfile-backups");
+    if backups.is_dir() {
+        eprintln!("note: files cozydot replaced earlier are in {}", crate::paths::tilde(&backups)?.display());
+    }
+    Ok(())
+}
+
+fn selected_packages(config: &Config, platform: &Platform, items: &[String]) -> Result<Vec<String>> {
+    let packages = config.dotfiles.packages(platform);
+    if items.is_empty() {
+        return Ok(packages);
+    }
+    for item in items {
+        ensure!(packages.contains(item), "dotfiles package {item:?} is not configured for this platform");
+    }
+    Ok(items.to_vec())
+}
+
+// a user package in ~/.config/cozydot/dotfiles wins over a built-in one
+fn dotfile_sources(packages: &[String]) -> Result<Vec<(PathBuf, Vec<String>)>> {
+    if packages.is_empty() {
+        return Ok(Vec::new());
+    }
+    host::home()?;
+    let user_dir = crate::paths::config_dir()?.join("dotfiles");
+    let (user, builtin): (Vec<String>, Vec<String>) =
+        packages.iter().cloned().partition(|package| user_dir.join(package).is_dir());
+    let mut sources = Vec::new();
+    if !user.is_empty() {
+        sources.push((user_dir, user));
+    }
+    if !builtin.is_empty() {
+        sources.push((crate::bundle::unpack_dotfiles()?, builtin));
+    }
+    Ok(sources)
+}
+
+/// Update cozydot, then configured software, then built-in dotfiles
 pub fn update(config: &Config, platform: &Platform) -> Result<()> {
     host::home()?;
-    if config.updates.cozydot {
-        self_update()?;
+    // rerun with the new binary so its built-in dotfiles apply
+    if std::env::var_os(SELF_UPDATED).is_none() && self_update()? {
+        let error =
+            Command::new(std::env::current_exe()?).args(std::env::args_os().skip(1)).env(SELF_UPDATED, "1").exec();
+        return Err(error).context("run updated cozydot");
     }
     match platform.identity {
         PlatformIdentity::Macos => macos_update(config)?,
         PlatformIdentity::Linux { .. } => linux_update(config)?,
     }
-    update_tools(&config.tools, &config.updates.tools, platform.arch)?;
-    if config.updates.fonts && !config.fonts.nerd.is_empty() {
+    if config.tools.update {
+        update_tools(&config.tools, platform.arch)?;
+    }
+    if config.fonts.update && !config.fonts.nerd.is_empty() {
         run("Updating", "Nerd Fonts", || fonts::apply(&config.fonts.nerd, true))?;
+    }
+    dotfiles(config, platform, &[])
+}
+
+fn linux_system(config: &Config, platform: &Platform) -> Result<()> {
+    let PlatformIdentity::Linux { distro, .. } = platform.identity else { unreachable!() };
+    if distro == Distro::Debian {
+        if config.system.linux.debian.as_ref().is_some_and(|debian| debian.sudo_group) {
+            run("Configuring", "sudo group membership", users::ensure_in_sudo_group)?;
+        }
+        run("Enabling", "Debian APT components", || apt::repo::debian_components::add(&platform.distro_codename))?;
+    }
+    if let (Distro::Ubuntu, Some(ubuntu)) = (distro, &config.system.linux.ubuntu) {
+        if let Some(state) = ubuntu.unattended_upgrades {
+            run("Configuring", "unattended-upgrades", || apt::set_unattended_upgrades(state == Enablement::Enabled))?;
+        }
+        if let Some(state) = ubuntu.snapd {
+            run("Configuring", "snapd", || snapd::set_enabled(state == Enablement::Enabled))?;
+        }
+        if ubuntu.restricted_extras && apt::any_missing(&["ubuntu-restricted-extras".into()])? {
+            run("Installing", "ubuntu-restricted-extras", || apt::install(&["ubuntu-restricted-extras".into()]))?;
+        }
     }
     Ok(())
 }
 
-fn linux_apply(config: &Config, platform: &Platform, dotfiles_root: &Path) -> Result<()> {
-    sudo::validate_access("Linux sudo access")?;
-    let PlatformIdentity::Linux { distro, .. } = platform.identity else { unreachable!() };
+fn linux_packages(config: &Config, platform: &Platform) -> Result<()> {
     let theme = config.desktop.as_ref().and_then(|desktop| desktop.theme);
     let desktop_config = config.desktop.as_ref().and_then(|desktop| desktop.linux.as_ref());
     let mut apt_prereqs = APT_PREREQS.into_iter().map(str::to_owned).collect::<Vec<_>>();
@@ -86,30 +256,24 @@ fn linux_apply(config: &Config, platform: &Platform, dotfiles_root: &Path) -> Re
         Arch::X86_64 => AptArch::Amd64,
         Arch::Aarch64 => AptArch::Arm64,
     };
-    if let Some(apt) = &config.packages.linux.apt {
-        // skip repos that do not publish for this host arch or distro family
-        for repo in &apt.repos {
-            if repo.arch.as_ref().is_some_and(|values| !values.contains(&apt_arch)) {
-                continue;
-            }
-            let Some((key, source_uri)) = select_distro_uri(&repo.uris, platform.identity) else { continue };
-            let suite = if repo.suite == "codename" {
-                select_repo_codename(key, platform).to_owned()
-            } else {
-                repo.suite.clone()
-            };
-            let apt_repo = apt::repo::AptRepo::new(repo, source_uri.to_owned(), suite, platform.arch);
-            repos.push((repo.name.as_str(), apt_repo));
-            repo_conflicts.extend(repo.conflicts.iter().cloned());
-            repo_packages.extend(repo.packages.iter().cloned());
+    // skip repos that do not publish for this host arch / distro family
+    for repo in &config.packages.linux.apt.repos {
+        if repo.arch.as_ref().is_some_and(|values| !values.contains(&apt_arch)) {
+            continue;
         }
+        let Some((key, source_uri)) = select_distro_uri(&repo.uris, platform.identity) else { continue };
+        let suite =
+            if repo.suite == "codename" { select_repo_codename(key, platform).to_owned() } else { repo.suite.clone() };
+        let apt_repo = apt::repo::AptRepo::new(repo, source_uri.to_owned(), suite, platform.arch);
+        repos.push((repo.name.as_str(), apt_repo));
+        repo_conflicts.extend(repo.conflicts.iter().cloned());
+        repo_packages.extend(repo.packages.iter().cloned());
     }
-    let flatpak_refs = (!config.packages.linux.flatpak.is_empty()).then_some(config.packages.linux.flatpak.as_slice());
-    if flatpak_refs.is_some() {
+    let flatpak_apps = &config.packages.linux.flatpak.apps;
+    if !flatpak_apps.is_empty() {
         apt_prereqs.push("flatpak".into());
     }
-    let has_linux_homebrew = !config.packages.homebrew.is_empty() || !config.packages.linux.homebrew.is_empty();
-    if has_linux_homebrew {
+    if has_linux_homebrew(config) {
         apt_prereqs.extend(["file".into(), "procps".into()]);
     }
     let mut deb_binaries = Vec::new();
@@ -128,32 +292,14 @@ fn linux_apply(config: &Config, platform: &Platform, dotfiles_root: &Path) -> Re
         }
     }
 
-    // establish distro services and package prerequisites before third-party repositories
-    if distro == Distro::Debian {
-        if config.system.debian.as_ref().is_some_and(|debian| debian.sudo_group) {
-            run("Configuring", "sudo group membership", users::ensure_in_sudo_group)?;
-        }
-        run("Enabling", "Debian APT components", || apt::repo::debian_components::add(&platform.distro_codename))?;
-    }
-    if let (Distro::Ubuntu, Some(ubuntu)) = (distro, &config.system.ubuntu) {
-        if let Some(state) = ubuntu.unattended_upgrades {
-            run("Configuring", "unattended-upgrades", || apt::set_unattended_upgrades(state == Enablement::Enabled))?;
-        }
-        if let Some(state) = ubuntu.snapd {
-            run("Configuring", "snapd", || snapd::set_enabled(state == Enablement::Enabled))?;
-        }
-        if ubuntu.restricted_extras && apt::any_missing(&["ubuntu-restricted-extras".into()])? {
-            run("Installing", "ubuntu-restricted-extras", || apt::install(&["ubuntu-restricted-extras".into()]))?;
-        }
-    }
+    // install package prerequisites before third-party repositories
     if apt::any_missing(&apt_prereqs)? {
         run("Updating", "APT package metadata", apt::update)?;
         run("Installing", "APT prerequisites", || apt::install(&apt_prereqs))?;
     }
-    if let Some(apt) = &config.packages.linux.apt
-        && apt::any_missing(&apt.install)?
-    {
-        run("Installing", "configured APT packages", || apt::install(&apt.install))?;
+    let apt_install = &config.packages.linux.apt.install;
+    if apt::any_missing(apt_install)? {
+        run("Installing", "configured APT packages", || apt::install(apt_install))?;
     }
     // add repositories before changing packages supplied by them
     if !repos.is_empty() {
@@ -168,9 +314,9 @@ fn linux_apply(config: &Config, platform: &Platform, dotfiles_root: &Path) -> Re
     if apt::any_missing(&repo_packages)? {
         run("Installing", "APT repository packages", || apt::install(&repo_packages))?;
     }
-    if let Some(refs) = flatpak_refs {
+    if !flatpak_apps.is_empty() {
         run("Adding", "Flathub remote", flatpak::add_flathub_remote)?;
-        run("Installing", "Flatpak apps", || flatpak::install(refs))?;
+        run("Installing", "Flatpak apps", || flatpak::install(flatpak_apps))?;
     }
     let install_binary = |package, url| -> Result<()> {
         if !binary::is_installed(package)? {
@@ -201,21 +347,20 @@ fn linux_apply(config: &Config, platform: &Platform, dotfiles_root: &Path) -> Re
             run("Installing", "Homebrew packages", || homebrew::install_packages(&formulae, &casks))?;
         }
     }
-    apply_tools(&config.tools, platform.arch)?;
-    if fonts::any_missing(&config.fonts.nerd)? {
-        run("Installing", "Nerd Fonts", || fonts::apply(&config.fonts.nerd, false))?;
-    }
-    dotfiles(config, platform, dotfiles_root, false, false)?;
-    apply_integrations(&config.integrations)?;
-    linux_integrations(&config.integrations.linux)?;
-    linux_desktop(theme, desktop_config)?;
     Ok(())
 }
 
-fn macos_apply(config: &Config, platform: &Platform, dotfiles_root: &Path) -> Result<()> {
-    sudo::validate_access("macOS sudo access")?;
-    let theme = config.desktop.as_ref().and_then(|desktop| desktop.theme);
-    let desktop_config = config.desktop.as_ref().and_then(|desktop| desktop.macos.as_ref());
+fn macos_system(config: &Config) -> Result<()> {
+    if config.system.macos.xcode.command_line_tools {
+        ensure!(
+            host::output("xcode-select", ["-p"]).is_ok_and(|output| output.status.success()),
+            "Command Line Tools for Xcode are not installed, run `xcode-select --install` & re-run `cozydot apply`"
+        );
+    }
+    Ok(())
+}
+
+fn macos_packages(config: &Config) -> Result<()> {
     let macos_homebrew = &config.packages.macos.homebrew;
     let mut formulae = config.packages.homebrew.formulae.clone();
     formulae.extend_from_slice(&macos_homebrew.formulae);
@@ -225,28 +370,28 @@ fn macos_apply(config: &Config, platform: &Platform, dotfiles_root: &Path) -> Re
     if !formulae.iter().any(|formula| formula == "stow") {
         formulae.push("stow".into());
     }
-
-    if config.system.macos.xcode.command_line_tools {
-        ensure!(
-            host::output("xcode-select", ["-p"]).is_ok_and(|output| output.status.success()),
-            "Command Line Tools for Xcode are not installed; run `xcode-select --install` and re-run `cozydot apply`"
-        );
-    }
-    // install Homebrew and Stow before applying package-backed user configuration
+    // install Homebrew & Stow before applying package-backed user configuration
     if !homebrew::is_installed()? {
         run("Installing", "Homebrew", homebrew::install)?;
     }
     if homebrew::any_missing(&formulae, &casks)? {
         run("Installing", "Homebrew packages", || homebrew::install_packages(&formulae, &casks))?;
     }
-    apply_tools(&config.tools, platform.arch)?;
-    if fonts::any_missing(&config.fonts.nerd)? {
-        run("Installing", "Nerd Fonts", || fonts::apply(&config.fonts.nerd, false))?;
-    }
-    dotfiles(config, platform, dotfiles_root, false, false)?;
-    apply_integrations(&config.integrations)?;
+    Ok(())
+}
+
+fn macos_desktop(config: &Config) -> Result<()> {
+    let theme = config.desktop.as_ref().and_then(|desktop| desktop.theme);
+    let desktop_config = config.desktop.as_ref().and_then(|desktop| desktop.macos.as_ref());
     if theme.is_some() || desktop_config.is_some_and(MacosDesktop::has_intent) {
         run("Writing", "macOS defaults", || macos_defaults::write_defaults(theme, desktop_config))?;
+    }
+    Ok(())
+}
+
+fn apply_fonts(families: &[String]) -> Result<()> {
+    if fonts::any_missing(families)? {
+        run("Installing", "Nerd Fonts", || fonts::apply(families, false))?;
     }
     Ok(())
 }
@@ -286,20 +431,19 @@ fn apply_tools(tools: &Tools, arch: Arch) -> Result<()> {
 
 fn linux_update(config: &Config) -> Result<()> {
     sudo::validate_access("Linux sudo access")?;
-    let updates = &config.updates.packages.linux;
-    let flatpak = updates.flatpak;
+    let flatpak = config.packages.linux.flatpak.update;
     let mut apt_prereqs = APT_PREREQS.into_iter().map(str::to_owned).collect::<Vec<_>>();
     if flatpak {
         apt_prereqs.push("flatpak".into());
     }
-    let has_linux_homebrew = !config.packages.homebrew.is_empty() || !config.packages.linux.homebrew.is_empty();
-    if config.updates.packages.homebrew && has_linux_homebrew {
+    let homebrew_update = config.packages.homebrew.update;
+    if homebrew_update && has_linux_homebrew(config) {
         apt_prereqs.extend(["file".into(), "procps".into()]);
     }
 
-    // refresh package metadata before upgrades and prerequisite reconciliation
+    // refresh package metadata before upgrades & prerequisite reconciliation
     run("Updating", "APT package metadata", apt::update)?;
-    if let Some(policy) = updates.apt {
+    if let Some(policy) = config.packages.linux.apt.update {
         run("Upgrading", "APT packages", || apt::upgrade(policy))?;
     }
     if apt::any_missing(&apt_prereqs)? {
@@ -308,7 +452,7 @@ fn linux_update(config: &Config) -> Result<()> {
     if flatpak {
         run("Updating", "Flatpak apps", flatpak::update)?;
     }
-    if config.updates.packages.homebrew {
+    if homebrew_update {
         if !homebrew::is_installed()? {
             run("Installing", "Homebrew", homebrew::install)?;
         }
@@ -319,60 +463,57 @@ fn linux_update(config: &Config) -> Result<()> {
 
 fn macos_update(config: &Config) -> Result<()> {
     sudo::validate_access("macOS sudo access")?;
-    if config.updates.packages.homebrew {
+    if config.packages.homebrew.update {
         if !homebrew::is_installed()? {
             run("Installing", "Homebrew", homebrew::install)?;
         }
         run("Updating", "Homebrew packages", || homebrew::update_and_upgrade(true, true))?;
     }
-    // npm-only updates still need fnm to enter the managed default Node environment
-    if config.updates.tools.npm && !config.updates.tools.node && !fnm::is_installed()? {
-        run("Installing", "fnm", fnm::install)?;
-    }
     Ok(())
 }
 
-fn update_tools(tools: &Tools, updates: &ToolUpdates, arch: Arch) -> Result<()> {
-    // moving updates use conventional selectors when the config has no installation pin
-    if updates.rust {
+// update configured tools, installing missing installers first
+fn update_tools(tools: &Tools, arch: Arch) -> Result<()> {
+    if let Some(selector) = tools.rust.as_deref() {
         if !rustup::is_installed()? {
-            run("Installing", "Rust toolchain", || rustup::install(tools.rust.as_deref().unwrap_or("stable")))?;
+            run("Installing", "Rust toolchain", || rustup::install(selector))?;
         } else {
             run("Updating", "Rust toolchains", rustup::update_toolchains)?;
         }
     }
-    if updates.node {
+    if let Some(selector) = tools.node.as_deref() {
         if !fnm::is_installed()? {
             run("Installing", "fnm", fnm::install)?;
-            run("Installing", "Node.js", || fnm::install_version(tools.node.as_deref().unwrap_or("latest")))?;
+            run("Installing", "Node.js", || fnm::install_version(selector))?;
         } else {
-            run("Updating", "Node.js", || fnm::install_version(tools.node.as_deref().unwrap_or("latest")))?;
+            run("Updating", "Node.js", || fnm::install_version(selector))?;
         }
     }
-    if updates.python {
+    if tools.python.is_some() {
         if !uv::is_installed()? {
             run("Installing", "uv", uv::install)?;
         }
         run("Upgrading", "Python", uv::upgrade_py)?;
     }
-    if updates.go && !go::is_installed(tools.go.as_deref().unwrap_or("latest"), arch)? {
-        run("Updating", "Go toolchain", || go::update_toolchain(tools.go.as_deref().unwrap_or("latest"), arch))?;
+    if let Some(selector) = tools.go.as_deref()
+        && !go::is_installed(selector, arch)?
+    {
+        run("Updating", "Go toolchain", || go::update_toolchain(selector, arch))?;
     }
-    if updates.npm && fnm::is_installed()? {
+    if !tools.npm.is_empty() && fnm::is_installed()? {
         run("Updating", "npm packages", npm::update)?;
     }
     Ok(())
 }
 
-fn dotfile_packages(dotfiles: &Dotfiles, platform_packages: &[String]) -> Option<Vec<String>> {
-    // preserve config order by appending platform packages after shared packages
-    let mut packages = dotfiles.packages.all.clone();
-    packages.extend_from_slice(platform_packages);
-    (!packages.is_empty()).then_some(packages)
+fn has_linux_homebrew(config: &Config) -> bool {
+    let shared = &config.packages.homebrew;
+    let linux = &config.packages.linux.homebrew;
+    !shared.formulae.is_empty() || !shared.casks.is_empty() || !linux.formulae.is_empty() || !linux.casks.is_empty()
 }
 
-fn linux_integrations(integrations: &LinuxIntegrations) -> Result<()> {
-    if let Some(docker) = &integrations.docker {
+fn linux_programs(programs: &LinuxPrograms) -> Result<()> {
+    if let Some(docker) = &programs.docker {
         if docker.group {
             run("Configuring", "Docker group membership", || users::ensure_in_group("Docker", "docker", "docker"))?;
         }
@@ -382,20 +523,22 @@ fn linux_integrations(integrations: &LinuxIntegrations) -> Result<()> {
             })?;
         }
     }
-    if integrations.libvirt.as_ref().is_some_and(|libvirt| libvirt.group) {
+    if programs.libvirt.as_ref().is_some_and(|libvirt| libvirt.group) {
         run("Configuring", "libvirt group membership", || users::ensure_in_group("libvirt", "virsh", "libvirt"))?;
     }
     Ok(())
 }
 
-fn apply_integrations(integrations: &Integrations) -> Result<()> {
-    if !integrations.skills.is_empty() {
-        run("Installing", "agent skills", || skills::install(&integrations.skills))?;
+fn apply_skills(skills: &[String]) -> Result<()> {
+    if !skills.is_empty() {
+        run("Installing", "agent skills", || skills::install(skills))?;
     }
     Ok(())
 }
 
-fn linux_desktop(theme: Option<Theme>, desktop: Option<&LinuxDesktop>) -> Result<()> {
+fn linux_desktop(config: &Config) -> Result<()> {
+    let theme = config.desktop.as_ref().and_then(|desktop| desktop.theme);
+    let desktop = config.desktop.as_ref().and_then(|desktop| desktop.linux.as_ref());
     if let Some(theme) = theme {
         run("Setting", "desktop color scheme", || gnome::set_color_scheme(theme))?;
     }
@@ -427,7 +570,7 @@ fn linux_desktop(theme: Option<Theme>, desktop: Option<&LinuxDesktop>) -> Result
             == gnome::Outcome::LoginRequired;
     }
     if relogin_required {
-        eprintln!("note: log out and back in to finish activating GNOME extensions");
+        eprintln!("note: log out & back in to finish activating GNOME extensions");
     }
     Ok(())
 }

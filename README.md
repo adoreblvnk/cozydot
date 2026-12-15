@@ -33,15 +33,15 @@
 Setting up a new computer on Linux or macOS typically requires running many commands: adding GPG keys, configuring 3rd-party APT repositories, downloading binaries, managing dotfiles, & tweaking desktop preferences.
 
 cozydot is built around 2 core principles:
-- **Declarative by design:** The entire machine state lives in 1 config file (`cozydot.yaml`) applied idempotently, rather than fragile setup scripts.
+- **Declarative by design:** The entire machine state lives in 1 config file (`config.yaml`) applied idempotently, rather than fragile setup scripts.
 - **Native with zero lock-in:** cozydot provisions through official OS tools & standard upstream paths. If cozydot is uninstalled, the system remains manageable from official docs.
 
 ### Why cozydot
 
-- **Sane defaults out of the box:** `cozydot init` provisions ready-to-use presets (`cozydot`, `cli`, `vm`) with terminal tools, Nerd Fonts, themes, & shell configurations.
+- **Sane defaults out of the box:** `cozydot apply` works with no config at all. Your `config.yaml` holds only what you change, & default updates reach you on every cozydot update.
 - **Idempotent apply:** `cozydot apply` ensures the desired setup without duplication. Repeated runs have no side effects.
 - **Full lifecycle updates:** `cozydot update` keeps system packages, Flatpaks, Homebrew, language toolchains, & fonts up to date.
-- **Dry-run safety:** `cozydot check` validates active config against host platform constraints before any changes are made.
+- **Pick what you need:** `cozydot apply skills` installs only the agent skills & `cozydot apply dotfiles zed` links only the Zed config, without sudo when the tools they need are present.
 
 ### Supported platforms
 
@@ -71,62 +71,68 @@ cargo install --path . --root ~/.local --locked
 ### Execution
 
 ```bash
-# initialize config & bundled dotfiles
-cozydot init
-# edit active config
-$EDITOR ~/.config/cozydot/cozydot.yaml
+# apply the defaults to this host
+cozydot apply
+# or start from a smaller preset: cli or vm
+cozydot config use cli
+# change 1 setting, e.g. keep existing files instead of replacing them
+cozydot config set dotfiles.replace false
 # optional: validate config for host
 cozydot check
-# apply config to host
-cozydot apply
-# optional: run enabled ecosystem updates
+# update cozydot, enabled software & built-in dotfiles
 cozydot update
 ```
 
 ### Uninstall
 
 ```bash
-# remove cozydot binary & config
+# keep dotfiles as plain files, then remove cozydot, its config & data
+cozydot unlink
 rm ~/.local/bin/cozydot
-rm -rf ~/.config/cozydot
+rm -rf ~/.config/cozydot ~/.local/share/cozydot
 ```
 
 ## Usage
 
-- `cozydot init [--preset <preset>] [-f | --force]` \
-  Writes active config & bundled dotfiles under `~/.config/cozydot`. Refuses to overwrite an existing configuration unless `-f` / `--force` is provided. Bundled presets:
-  - `cozydot` (default): full workstation (GUI apps, Flatpaks, fonts, desktop settings, dev tools)
-  - `cli`: headless / server profile (terminal utilities, language toolchains, shell dotfiles)
-  - `vm`: lightweight profile for virtual machines & test environments
+- `cozydot apply [stage [item…]]` \
+  Applies config to the host. Stages run in order: `system`, `packages`, `tools`, `fonts`, `dotfiles`, `skills`, `programs`, `desktop`. When a stage fails, stages that depend on it are skipped & the rest still run. `apply <stage>` runs 1 stage & installs only the commands it needs (`stow`, `npx`, `curl`). Only `dotfiles` & `skills` take items, such as `cozydot apply skills impeccable`. sudo is asked for only when a stage needs it.
 - `cozydot check` \
-  Validates `cozydot.yaml` against schema constraints & detected platform capabilities without changing system state.
-- `cozydot apply` \
-  Applies active config to the host. Installs missing packages, configures toolchains, links dotfiles, installs extensions, & sets desktop preferences. Installed software & unmanaged packages remain untouched.
-- `cozydot dotfiles [-r | --replace] [-u | --unlink | --unmanage]` \
-  Symlinks configured dotfile packages with GNU Stow. Simulates transactions to detect conflicts before making changes. Use `-r` / `--replace` to back up conflicting files to `~/.local/state/cozydot/dotfile-backups` before linking. Use `-u` / `--unlink` (or `--unmanage`) to replace managed symlinks in `$HOME` with standalone copies of target files.
-- `cozydot update` \
-  Executes enabled update policies: APT (`upgrade` / `full-upgrade`), Flatpak, Homebrew formulae & casks, Rustup toolchains, `fnm` Node.js versions, `uv` Python versions, Go toolchains, global npm packages, & Nerd Fonts.
+  Validates `config.yaml` merged over the defaults against schema constraints & detected platform capabilities without changing system state.
+- `cozydot unlink [package…]` \
+  Replaces dotfile symlinks in `$HOME` with standalone copies so cozydot stops managing them. Files cozydot replaced earlier stay in `~/.local/state/cozydot/dotfile-backups`.
+- `cozydot update [--self]` \
+  Updates cozydot, then runs each section's `update` policy: APT (`upgrade` / `full-upgrade`), Flatpak, Homebrew formulae & casks, toolchains, global npm packages, & Nerd Fonts. Built-in dotfiles refresh afterwards. `--self` updates only the binary.
+- `cozydot config get [key]` \
+  Prints the merged config, or 1 dotted key such as `skills`.
+- `cozydot config set <key> <value>` \
+  Sets 1 dotted key in `config.yaml`, keeping comments & formatting. The value is YAML: `false`, `lts`, `[a, b]` or `null`.
+- `cozydot config use <preset>` \
+  Writes a preset as `config.yaml`: `cli` (headless) or `vm` (virtual machines). Refuses when `config.yaml` exists.
 
 ### Configuration
 
-`~/.config/cozydot/cozydot.yaml` layout:
+`~/.config/cozydot/config.yaml` holds only your changes, merged over the [defaults](configs/config.yaml):
+- a missing key keeps the default
+- a map key changes only that key
+- a list replaces the default list
+- `null` removes the default, e.g. `desktop: null`
 
 ```yaml
-system:       # OS settings (sudo group, unattended upgrades)
-packages:     # APT repos, Flatpaks, Homebrew formulae & casks, GitHub binaries
-tools:        # Rust, Node.js (fnm), Python (uv), Go, npm
-fonts:        # Nerd Font families
-dotfiles:     # Stow packages (all, linux, macos)
-integrations: # VS Code extensions, agent skills, Docker / libvirt
-desktop:      # Theme (dark/light), GNOME extensions, macOS defaults
-updates:      # Upgrade policies for each ecosystem
+system:   # OS settings per platform (sudo group, unattended upgrades)
+packages: # APT repos, Flatpaks, Homebrew formulae & casks, GitHub binaries
+tools:    # Rust, Node.js (fnm), Python (uv), Go, npm
+fonts:    # Nerd Font families
+dotfiles: # Stow packages (all, linux, macos)
+skills:   # agent skills
+programs: # post-install steps (Docker / libvirt)
+desktop:  # Theme (dark/light), GNOME extensions, macOS defaults
 ```
+
+Built-in dotfiles live in `~/.local/share/cozydot/dotfiles` & refresh on update. A package you edit there is left alone. To own a package, move it to `~/.config/cozydot/dotfiles/<package>`, which wins over the built-in one. `~/.config/cozydot` is a plain directory, so you can push it to your own git repo & clone it on the next machine.
 
 ### Development
 
 ```bash
-# validate generated preset configurations
-scripts/generate-configs.sh --check
 # format check & lints
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets --all-features -- -D warnings
@@ -143,7 +149,6 @@ scripts/package-release.sh
 ## Roadmap
 
 - Update managed Deb & AppImage binaries from configured release sources.
-- Add a dedicated command to list bundled presets.
 
 ## License <!-- omit in toc -->
 

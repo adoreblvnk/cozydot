@@ -1,7 +1,8 @@
 use crate::style::STATUS;
 use anyhow::Result;
 
-pub(crate) fn self_update() -> Result<()> {
+/// Install the latest release
+pub(crate) fn self_update() -> Result<bool> {
     let status = self_update::backends::github::Update::configure()
         .repo_owner("adoreblvnk")
         .repo_name("cozydot")
@@ -12,9 +13,9 @@ pub(crate) fn self_update() -> Result<()> {
         .build()?
         .update()?;
     if status.is_up_to_date() {
-        anstream::println!("{STATUS}✓{STATUS:#} cozydot is already up to date (v{})", status.version());
+        anstream::eprintln!("{STATUS}✓{STATUS:#} cozydot is already up to date (v{})", status.version());
     } else {
-        anstream::println!("{STATUS}✓{STATUS:#} Updated cozydot to v{}", status.version());
+        anstream::eprintln!("{STATUS}✓{STATUS:#} Updated cozydot to v{}", status.version());
     }
-    Ok(())
+    Ok(!status.is_up_to_date())
 }

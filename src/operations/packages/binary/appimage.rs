@@ -38,7 +38,7 @@ pub(crate) fn install_daemon(arch: Arch) -> Result<()> {
     ensure_fuse()?;
     if !host::output("systemctl", ["--user", "--quiet", "is-active", "appimaged.service"])?.status.success() {
         // https://github.com/probonopd/go-appimage/blob/master/src/appimaged/README.md#initial-setup
-        // cleanup is idempotent; an absent service or package is already the desired state
+        // cleanup is idempotent since an absent service / package is already the desired state
         let _ = host::output("systemctl", ["--user", "stop", "appimaged.service"]);
         let _ = host::output("sudo", ["apt-get", "-y", "purge", "appimagelauncher"]);
 
