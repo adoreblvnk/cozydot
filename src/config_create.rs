@@ -5,15 +5,21 @@ use crate::{
     config::{self, Config},
     paths,
     stage::Stage,
+    style::STATUS,
 };
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use clap::ValueEnum;
-use inquire::{MultiSelect, Select};
+use inquire::{Confirm, InquireError, MultiSelect, Select};
 use std::{
     fmt, fs,
+    io::{self, IsTerminal},
     path::{Path, PathBuf},
 };
 use yaml_serde::{Mapping, Value};
+
+const PAGE_SIZE: usize = 12;
+const SELECT_HELP: &str = "↑/↓ or j/k to move, Enter to confirm, Ctrl-C to cancel";
+const MULTI_HELP: &str = "↑/↓ or j/k to move, Space to toggle, Enter to confirm, Ctrl-C to cancel";
 
 #[derive(Clone, Copy)]
 enum Profile {
@@ -47,15 +53,25 @@ impl fmt::Display for Profile {
 }
 
 /// Interactively create `~/.config/cozydot/config.yaml` with only differences from defaults
-pub(crate) fn create() -> Result<PathBuf> {
+/// Returns `Ok(None)` when the user cancels without writing
+pub(crate) fn create() -> Result<Option<PathBuf>> {
     let root = paths::config_dir()?;
     let path = root.join("config.yaml");
     if fs::symlink_metadata(&path).is_ok() {
         bail!("{} already exists, remove it first", path.display());
     }
+    ensure!(
+        io::stdin().is_terminal() && io::stdout().is_terminal(),
+        "config create requires an interactive terminal; use `cozydot config use <preset>` or `cozydot config set` instead"
+    );
 
     let defaults = config::parse_yaml(config::DEFAULTS).context("parse bundled defaults")?;
-    let profile = Select::new("Base profile:", Profile::all()).with_vim_mode(true).prompt()?;
+    let Some(profile) = prompt_or_cancel(
+        Select::new("Base profile:", Profile::all()).with_vim_mode(true).with_help_message(SELECT_HELP).prompt(),
+    )?
+    else {
+        return Ok(None);
+    };
     let mut target = config::merged(profile.overlay()?)?;
 
     let stage_names: Vec<&str> = Stage::value_variants().iter().map(|stage| stage.name()).collect();
@@ -65,8 +81,17 @@ pub(crate) fn create() -> Result<PathBuf> {
         .filter(|(_, name)| stage_enabled(&target, name))
         .map(|(index, _)| index)
         .collect();
-    let chosen_stages =
-        MultiSelect::new("Stages:", stage_names.clone()).with_default(&default_stages).with_vim_mode(true).prompt()?;
+    let Some(chosen_stages) = prompt_or_cancel(
+        MultiSelect::new("Stages:", stage_names.clone())
+            .with_default(&default_stages)
+            .with_page_size(PAGE_SIZE)
+            .with_vim_mode(true)
+            .with_help_message(MULTI_HELP)
+            .prompt(),
+    )?
+    else {
+        return Ok(None);
+    };
 
     for name in &stage_names {
         if !chosen_stages.contains(name) {
@@ -74,69 +99,121 @@ pub(crate) fn create() -> Result<PathBuf> {
         }
     }
 
-    if chosen_stages.contains(&"packages") {
-        prompt_packages(&defaults, &mut target)?;
+    if chosen_stages.contains(&"packages") && prompt_packages(&defaults, &mut target)?.is_none() {
+        return Ok(None);
     }
-    if chosen_stages.contains(&"tools") {
-        prompt_tools(&defaults, &mut target)?;
+    if chosen_stages.contains(&"tools") && prompt_tools(&defaults, &mut target)?.is_none() {
+        return Ok(None);
     }
-    if chosen_stages.contains(&"fonts") {
-        prompt_and_set_list("Nerd Fonts:", &defaults, &mut target, &["fonts", "nerd"])?;
+    if chosen_stages.contains(&"fonts")
+        && prompt_and_set_list("Nerd Fonts:", &defaults, &mut target, &["fonts", "nerd"])?.is_none()
+    {
+        return Ok(None);
     }
     if chosen_stages.contains(&"dotfiles") {
-        prompt_and_set_list("Dotfiles (all platforms):", &defaults, &mut target, &["dotfiles", "all"])?;
+        if prompt_and_set_list("Dotfiles (all platforms):", &defaults, &mut target, &["dotfiles", "all"])?.is_none() {
+            return Ok(None);
+        }
         let (os_key, os_label) =
             if cfg!(target_os = "macos") { ("macos", "Dotfiles (macOS):") } else { ("linux", "Dotfiles (Linux):") };
-        prompt_and_set_list(os_label, &defaults, &mut target, &["dotfiles", os_key])?;
+        if prompt_and_set_list(os_label, &defaults, &mut target, &["dotfiles", os_key])?.is_none() {
+            return Ok(None);
+        }
     }
-    if chosen_stages.contains(&"skills") {
-        prompt_and_set_list("Agent skills:", &defaults, &mut target, &["skills"])?;
+    if chosen_stages.contains(&"skills")
+        && prompt_and_set_list("Agent skills:", &defaults, &mut target, &["skills"])?.is_none()
+    {
+        return Ok(None);
     }
-    if chosen_stages.contains(&"programs") && !cfg!(target_os = "macos") {
-        prompt_linux_programs(&defaults, &mut target)?;
+    if chosen_stages.contains(&"programs")
+        && !cfg!(target_os = "macos")
+        && prompt_linux_programs(&defaults, &mut target)?.is_none()
+    {
+        return Ok(None);
     }
 
     let yaml = render_diff(&defaults, &target)?;
+    anstream::println!("\n{STATUS}Preview ({}){STATUS:#}\n{yaml}", path.display());
+    let Some(confirmed) =
+        prompt_or_cancel(Confirm::new(&format!("Write {}?", path.display())).with_default(true).prompt())?
+    else {
+        return Ok(None);
+    };
+    if !confirmed {
+        return Ok(None);
+    }
     bundle::write_file(&root, Path::new("config.yaml"), yaml.as_bytes(), 0o644)?;
-    Ok(path)
+    Ok(Some(path))
 }
 
-fn prompt_packages(defaults: &Value, target: &mut Value) -> Result<()> {
-    prompt_and_set_list("Homebrew formulae:", defaults, target, &["packages", "homebrew", "formulae"])?;
-    prompt_and_set_list("Homebrew casks:", defaults, target, &["packages", "homebrew", "casks"])?;
+fn prompt_packages(defaults: &Value, target: &mut Value) -> Result<Option<()>> {
+    if prompt_and_set_list("Homebrew formulae:", defaults, target, &["packages", "homebrew", "formulae"])?.is_none() {
+        return Ok(None);
+    }
+    if prompt_and_set_list("Homebrew casks:", defaults, target, &["packages", "homebrew", "casks"])?.is_none() {
+        return Ok(None);
+    }
 
     if cfg!(target_os = "macos") {
-        prompt_and_set_list(
+        if prompt_and_set_list(
             "macOS Homebrew formulae:",
             defaults,
             target,
             &["packages", "macos", "homebrew", "formulae"],
-        )?;
-        prompt_and_set_list("macOS Homebrew casks:", defaults, target, &["packages", "macos", "homebrew", "casks"])?;
+        )?
+        .is_none()
+        {
+            return Ok(None);
+        }
+        if prompt_and_set_list("macOS Homebrew casks:", defaults, target, &["packages", "macos", "homebrew", "casks"])?
+            .is_none()
+        {
+            return Ok(None);
+        }
     } else {
-        prompt_and_set_list("APT packages:", defaults, target, &["packages", "linux", "apt", "install"])?;
-        prompt_apt_repos(defaults, target)?;
-        prompt_and_set_list("Flatpak apps:", defaults, target, &["packages", "linux", "flatpak", "apps"])?;
+        if prompt_and_set_list("APT packages:", defaults, target, &["packages", "linux", "apt", "install"])?.is_none() {
+            return Ok(None);
+        }
+        if prompt_apt_repos(defaults, target)?.is_none() {
+            return Ok(None);
+        }
+        if prompt_and_set_list("Flatpak apps:", defaults, target, &["packages", "linux", "flatpak", "apps"])?.is_none()
+        {
+            return Ok(None);
+        }
     }
-    Ok(())
+    Ok(Some(()))
 }
 
-fn prompt_apt_repos(defaults: &Value, target: &mut Value) -> Result<()> {
+fn prompt_apt_repos(defaults: &Value, target: &mut Value) -> Result<Option<()>> {
     let path = &["packages", "linux", "apt", "repos"];
     let default_repos = get_path(defaults, path).and_then(Value::as_sequence).cloned().unwrap_or_default();
     let current_repos = get_path(target, path).and_then(Value::as_sequence).cloned().unwrap_or_default();
     let names: Vec<String> = default_repos.iter().filter_map(repo_name).collect();
+    if names.is_empty() {
+        return Ok(Some(()));
+    }
     let current_names: Vec<String> = current_repos.iter().filter_map(repo_name).collect();
     let checked: Vec<usize> =
         names.iter().enumerate().filter(|(_, name)| current_names.contains(name)).map(|(i, _)| i).collect();
-    let chosen = MultiSelect::new("APT repositories:", names).with_default(&checked).with_vim_mode(true).prompt()?;
+    let Some(chosen) = prompt_or_cancel(
+        MultiSelect::new("APT repositories:", names)
+            .with_default(&checked)
+            .with_page_size(PAGE_SIZE)
+            .with_vim_mode(true)
+            .with_help_message(MULTI_HELP)
+            .prompt(),
+    )?
+    else {
+        return Ok(None);
+    };
     let selected: Vec<Value> =
         default_repos.into_iter().filter(|repo| repo_name(repo).is_some_and(|name| chosen.contains(&name))).collect();
     set_path(target, path, Value::Sequence(selected));
-    Ok(())
+    Ok(Some(()))
 }
 
-fn prompt_tools(defaults: &Value, target: &mut Value) -> Result<()> {
+fn prompt_tools(defaults: &Value, target: &mut Value) -> Result<Option<()>> {
     // every string-valued key under `defaults.tools` is a language toolchain
     let runtimes: Vec<String> = get_path(defaults, &["tools"])
         .and_then(Value::as_mapping)
@@ -146,14 +223,26 @@ fn prompt_tools(defaults: &Value, target: &mut Value) -> Result<()> {
                 .collect()
         })
         .unwrap_or_default();
+    if runtimes.is_empty() {
+        return Ok(Some(()));
+    }
     let checked: Vec<usize> = runtimes
         .iter()
         .enumerate()
         .filter(|(_, key)| get_path(target, &["tools", key]).is_some_and(|value| !value.is_null()))
         .map(|(i, _)| i)
         .collect();
-    let chosen =
-        MultiSelect::new("Toolchains:", runtimes.clone()).with_default(&checked).with_vim_mode(true).prompt()?;
+    let Some(chosen) = prompt_or_cancel(
+        MultiSelect::new("Toolchains:", runtimes.clone())
+            .with_default(&checked)
+            .with_page_size(PAGE_SIZE)
+            .with_vim_mode(true)
+            .with_help_message(MULTI_HELP)
+            .prompt(),
+    )?
+    else {
+        return Ok(None);
+    };
     for key in &runtimes {
         if !chosen.contains(key) {
             remove_key(target, &["tools", key]);
@@ -164,14 +253,16 @@ fn prompt_tools(defaults: &Value, target: &mut Value) -> Result<()> {
         }
     }
     if chosen.iter().any(|key| key == "node") {
-        prompt_and_set_list("Global npm packages:", defaults, target, &["tools", "npm"])?;
+        if prompt_and_set_list("Global npm packages:", defaults, target, &["tools", "npm"])?.is_none() {
+            return Ok(None);
+        }
     } else {
         set_string_list(target, &["tools", "npm"], Vec::new());
     }
-    Ok(())
+    Ok(Some(()))
 }
 
-fn prompt_linux_programs(defaults: &Value, target: &mut Value) -> Result<()> {
+fn prompt_linux_programs(defaults: &Value, target: &mut Value) -> Result<Option<()>> {
     // derive opt-in group toggles from Linux programs defining a boolean `group` key in defaults
     let programs: Vec<String> = get_path(defaults, &["programs", "linux"])
         .and_then(Value::as_mapping)
@@ -183,6 +274,9 @@ fn prompt_linux_programs(defaults: &Value, target: &mut Value) -> Result<()> {
                 .collect()
         })
         .unwrap_or_default();
+    if programs.is_empty() {
+        return Ok(Some(()));
+    }
     let labels: Vec<String> = programs.iter().map(|name| format!("{name}.group")).collect();
     let checked: Vec<usize> = programs
         .iter()
@@ -192,18 +286,25 @@ fn prompt_linux_programs(defaults: &Value, target: &mut Value) -> Result<()> {
         })
         .map(|(i, _)| i)
         .collect();
-    let chosen = MultiSelect::new("Linux privileged groups (opt-in):", labels)
-        .with_default(&checked)
-        .with_vim_mode(true)
-        .prompt()?;
+    let Some(chosen) = prompt_or_cancel(
+        MultiSelect::new("Linux privileged groups (opt-in):", labels)
+            .with_default(&checked)
+            .with_page_size(PAGE_SIZE)
+            .with_vim_mode(true)
+            .with_help_message(MULTI_HELP)
+            .prompt(),
+    )?
+    else {
+        return Ok(None);
+    };
     for name in &programs {
         let enabled = chosen.iter().any(|label| label == &format!("{name}.group"));
         set_path(target, &["programs", "linux", name, "group"], Value::Bool(enabled));
     }
-    Ok(())
+    Ok(Some(()))
 }
 
-fn prompt_and_set_list(label: &str, defaults: &Value, target: &mut Value, path: &[&str]) -> Result<()> {
+fn prompt_and_set_list(label: &str, defaults: &Value, target: &mut Value, path: &[&str]) -> Result<Option<()>> {
     let mut options = string_list(defaults, path);
     let current = string_list(target, path);
     for item in &current {
@@ -211,11 +312,32 @@ fn prompt_and_set_list(label: &str, defaults: &Value, target: &mut Value, path: 
             options.push(item.clone());
         }
     }
+    if options.is_empty() {
+        return Ok(Some(()));
+    }
     let checked: Vec<usize> =
         options.iter().enumerate().filter(|(_, item)| current.contains(item)).map(|(i, _)| i).collect();
-    let picked = MultiSelect::new(label, options).with_default(&checked).with_vim_mode(true).prompt()?;
+    let Some(picked) = prompt_or_cancel(
+        MultiSelect::new(label, options)
+            .with_default(&checked)
+            .with_page_size(PAGE_SIZE)
+            .with_vim_mode(true)
+            .with_help_message(MULTI_HELP)
+            .prompt(),
+    )?
+    else {
+        return Ok(None);
+    };
     set_string_list(target, path, picked);
-    Ok(())
+    Ok(Some(()))
+}
+
+fn prompt_or_cancel<T>(result: inquire::error::InquireResult<T>) -> Result<Option<T>> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(InquireError::OperationCanceled | InquireError::OperationInterrupted) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// Compute minimal overlay against `defaults`, validate via `Config::from_layers`, & render YAML

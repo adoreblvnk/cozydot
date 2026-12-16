@@ -61,6 +61,14 @@ fn config_create_refuses_existing_file() {
 }
 
 #[test]
+fn config_create_requires_interactive_terminal() {
+    let env = TestEnv::new();
+    let assert = env.cozydot().args(["config", "create"]).assert().failure();
+    assert.stderr(predicate::str::contains("requires an interactive terminal"));
+    assert!(!env.root().join("cozydot/config.yaml").exists());
+}
+
+#[test]
 fn defaults_opt_out_privileged_groups() {
     let env = TestEnv::new();
     env.cozydot().args(["config", "get", "programs.linux.docker.group"]).assert().success().stdout("false\n");

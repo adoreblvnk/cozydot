@@ -116,9 +116,10 @@ fn main() {
                 let host = ActiveHost::load()?;
                 workflow::update(&host.config, &host.platform)?;
             }
-            Command::Config(ConfigCommand::Create) => {
-                println!("Wrote {}", config_create::create()?.display());
-            }
+            Command::Config(ConfigCommand::Create) => match config_create::create()? {
+                Some(path) => println!("Wrote {}", path.display()),
+                None => println!("Canceled, no file written"),
+            },
             Command::Config(ConfigCommand::Use { preset }) => {
                 println!("Wrote {}", bundle::use_preset(preset)?.display());
             }
