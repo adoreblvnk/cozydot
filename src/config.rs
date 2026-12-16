@@ -265,8 +265,6 @@ pub struct Flatpak {
 pub enum DistroKey {
     Default,
     Ubuntu,
-    LinuxMint,
-    Pop,
     Debian,
 }
 
@@ -274,8 +272,6 @@ impl DistroKey {
     fn from_distro(distro: Distro) -> Self {
         match distro {
             Distro::Ubuntu => Self::Ubuntu,
-            Distro::LinuxMint => Self::LinuxMint,
-            Distro::Pop => Self::Pop,
             Distro::Debian => Self::Debian,
         }
     }

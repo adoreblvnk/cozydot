@@ -14,7 +14,7 @@ pub(crate) fn install(entries: &[String]) -> Result<()> {
     };
     for entry in entries {
         // `skills add` parses owner/repo, repo@skill & URLs natively
-        let skill_args = ["--yes", "skills", "add", entry, "--global", "--agent", "universal", "--yes", "--full-depth"];
+        let skill_args = ["--yes", "skills", "add", entry, "--global", "--yes", "--full-depth"];
         let args = [prefix, &skill_args].concat();
         if let Err(error) = host::run(&format!("skill add {entry}"), program, args) {
             anstream::eprintln!("{WARNING}warning:{WARNING:#} failed to install skill {entry}: {error}");

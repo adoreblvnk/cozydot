@@ -7,6 +7,7 @@ use crate::style::ERROR;
 
 mod bundle;
 mod config;
+mod config_create;
 mod config_edit;
 mod operations;
 mod paths;
@@ -66,6 +67,8 @@ enum ConfigCommand {
         /// Value parsed as YAML, eg `false`, `lts`, `[a, b]`, `{update: true}` / `null`
         value: String,
     },
+    /// Interactively create config.yaml from bundled defaults
+    Create,
     /// Write a bundled preset as config.yaml
     Use {
         #[arg(value_enum)]
@@ -112,6 +115,9 @@ fn main() {
             Command::Update { self_only: false } => {
                 let host = ActiveHost::load()?;
                 workflow::update(&host.config, &host.platform)?;
+            }
+            Command::Config(ConfigCommand::Create) => {
+                println!("Wrote {}", config_create::create()?.display());
             }
             Command::Config(ConfigCommand::Use { preset }) => {
                 println!("Wrote {}", bundle::use_preset(preset)?.display());

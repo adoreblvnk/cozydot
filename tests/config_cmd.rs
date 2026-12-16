@@ -49,3 +49,20 @@ fn config_set_invalid_key_leaves_file_unchanged() {
     assert.stderr(predicate::str::contains("tools.nod: unknown field `nod`"));
     assert_eq!(fs::read_to_string(env.root().join("cozydot/config.yaml")).unwrap(), original);
 }
+
+#[test]
+fn config_create_refuses_existing_file() {
+    let env = TestEnv::new();
+    let original = "skills: []\n";
+    env.write_config(original);
+    let assert = env.cozydot().args(["config", "create"]).assert().failure();
+    assert.stderr(predicate::str::contains("already exists, remove it first"));
+    assert_eq!(fs::read_to_string(env.root().join("cozydot/config.yaml")).unwrap(), original);
+}
+
+#[test]
+fn defaults_opt_out_privileged_groups() {
+    let env = TestEnv::new();
+    env.cozydot().args(["config", "get", "programs.linux.docker.group"]).assert().success().stdout("false\n");
+    env.cozydot().args(["config", "get", "programs.linux.libvirt.group"]).assert().success().stdout("false\n");
+}

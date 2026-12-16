@@ -172,11 +172,11 @@ skills:
 programs:
   linux:
     docker:
-      group: true
+      group: false
       logging:
         driver: local
         max_size: 10m
-    libvirt: {group: true}
+    libvirt: {group: false}
 desktop:
   theme: dark
   linux:

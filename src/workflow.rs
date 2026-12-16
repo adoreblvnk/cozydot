@@ -430,7 +430,6 @@ fn apply_tools(tools: &Tools, arch: Arch) -> Result<()> {
 }
 
 fn linux_update(config: &Config) -> Result<()> {
-    sudo::validate_access("Linux sudo access")?;
     let flatpak = config.packages.linux.flatpak.update;
     let mut apt_prereqs = APT_PREREQS.into_iter().map(str::to_owned).collect::<Vec<_>>();
     if flatpak {
@@ -440,13 +439,21 @@ fn linux_update(config: &Config) -> Result<()> {
     if homebrew_update && has_linux_homebrew(config) {
         apt_prereqs.extend(["file".into(), "procps".into()]);
     }
-
-    // refresh package metadata before upgrades & prerequisite reconciliation
-    run("Updating", "APT package metadata", apt::update)?;
-    if let Some(policy) = config.packages.linux.apt.update {
+    let apt_upgrade = config.packages.linux.apt.update;
+    let missing_prereqs = apt::any_missing(&apt_prereqs)?;
+    let needs_apt = apt_upgrade.is_some() || missing_prereqs;
+    let needs_go = config.tools.update && config.tools.go.is_some();
+    if needs_apt || needs_go {
+        sudo::validate_access("Linux sudo access")?;
+    }
+    if needs_apt {
+        // refresh package metadata before upgrades & prerequisite reconciliation
+        run("Updating", "APT package metadata", apt::update)?;
+    }
+    if let Some(policy) = apt_upgrade {
         run("Upgrading", "APT packages", || apt::upgrade(policy))?;
     }
-    if apt::any_missing(&apt_prereqs)? {
+    if missing_prereqs {
         run("Installing", "APT prerequisites", || apt::install(&apt_prereqs))?;
     }
     if flatpak {
@@ -462,7 +469,10 @@ fn linux_update(config: &Config) -> Result<()> {
 }
 
 fn macos_update(config: &Config) -> Result<()> {
-    sudo::validate_access("macOS sudo access")?;
+    let needs_go = config.tools.update && config.tools.go.is_some();
+    if config.packages.homebrew.update || needs_go {
+        sudo::validate_access("macOS sudo access")?;
+    }
     if config.packages.homebrew.update {
         if !homebrew::is_installed()? {
             run("Installing", "Homebrew", homebrew::install)?;

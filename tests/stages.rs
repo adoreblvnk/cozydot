@@ -78,3 +78,34 @@ fn apply_skips_dependents_of_failed_stage() {
     }
     assert!(stderr.contains("failed: "), "no failure summary in {stderr}");
 }
+
+// skills::install omits `--agent universal` so the CLI detects installed coding agents
+#[test]
+fn apply_skills_lets_cli_detect_installed_agents() {
+    let env = TestEnv::new();
+    let npx_calls = env.root().join("npx-calls");
+    env.mock("npx", &format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\n", npx_calls.display()));
+    let config = MINIMAL_CONFIG.replace("skills: []", "skills: [pbakaus/impeccable@impeccable]");
+    env.write_config(&config);
+
+    env.cozydot().args(["apply", "skills", "impeccable"]).assert().success();
+
+    let call = fs::read_to_string(npx_calls).unwrap();
+    assert!(call.contains("skills add pbakaus/impeccable@impeccable"), "unexpected npx call: {call}");
+    assert!(!call.contains("--agent") && !call.contains("universal"), "skills call pinned universal agent: {call}");
+}
+
+// update skips sudo when no enabled update step needs root
+#[test]
+fn update_skips_sudo_when_no_root_steps_enabled() {
+    let env = TestEnv::new();
+    let sudo_calls = env.root().join("sudo-calls");
+    env.mock("sudo", &format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\n", sudo_calls.display()));
+    env.mock("dpkg-query", "#!/bin/sh\nexit 0\n");
+    let config = "system: null\npackages: null\ntools: null\nfonts: null\ndotfiles: {all: [], linux: [], macos: []}\nskills: []\nprograms: null\ndesktop: null\n";
+    env.write_config(config);
+
+    env.cozydot().env("COZYDOT_SELF_UPDATED", "1").arg("update").assert().success();
+
+    assert!(!sudo_calls.exists(), "update invoked sudo without root steps");
+}

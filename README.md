@@ -45,7 +45,7 @@ cozydot is built around 2 core principles:
 
 ### Supported platforms
 
-- **Linux (`x86_64`, `aarch64`)**: Debian 13 (Trixie), Ubuntu, Pop!_OS, & Linux Mint.
+- **Linux (`x86_64`, `aarch64`)**: Debian 13 (Trixie) & Ubuntu (including WSL).
 - **macOS (`aarch64`)**: Apple Silicon (`aarch64-apple-darwin`).
 
 ## Demo
@@ -106,6 +106,8 @@ rm -rf ~/.config/cozydot ~/.local/share/cozydot
   Prints the merged config, or 1 dotted key such as `skills`.
 - `cozydot config set <key> <value>` \
   Sets 1 dotted key in `config.yaml`, keeping comments & formatting. The value is YAML: `false`, `lts`, `[a, b]` or `null`.
+- `cozydot config create` \
+  Interactively picks a base profile, stages, packages, coding agents, dotfiles & skills, writing only differences from the defaults into `config.yaml`. Refuses when `config.yaml` exists.
 - `cozydot config use <preset>` \
   Writes a preset as `config.yaml`: `cli` (headless) or `vm` (virtual machines). Refuses when `config.yaml` exists.
 
@@ -129,6 +131,23 @@ desktop:  # Theme (dark/light), GNOME extensions, macOS defaults
 ```
 
 Built-in dotfiles live in `~/.local/share/cozydot/dotfiles` & refresh on update. A package you edit there is left alone. To own a package, move it to `~/.config/cozydot/dotfiles/<package>`, which wins over the built-in one. `~/.config/cozydot` is a plain directory, so you can push it to your own git repo & clone it on the next machine.
+
+### Package sources
+
+cozydot installs packages in a fixed preference order so system tools stay native & easy to maintain:
+
+1. **APT** for OS & hardware-coupled packages (Linux)
+2. **Homebrew** for cross-platform CLI tools & desktop casks
+3. **Signed 3rd-party APT repos** for vendor packages not in distro repos (`docker`, `helium`, `librewolf`, `wezterm`)
+4. **Flatpak** for sandboxed Linux desktop apps
+5. **Direct binaries** for release artifacts without a maintained repo (`bitwarden`, `git-credential-manager`)
+
+### Privacy
+
+cozydot collects no telemetry itself. Two tools it invokes ship opt-out telemetry by default:
+
+- **Homebrew:** set `HOMEBREW_NO_ANALYTICS=1` in your shell to disable Homebrew analytics.
+- **`skills` CLI:** set `DO_NOT_TRACK=1` (see [donottrack.sh](https://donottrack.sh)) to disable `skills` CLI telemetry.
 
 ### Development
 
