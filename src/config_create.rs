@@ -7,6 +7,7 @@ use crate::{
     stage::Stage,
 };
 use anyhow::{Context, Result, bail};
+use clap::ValueEnum;
 use inquire::{MultiSelect, Select};
 use std::{
     fmt, fs,
@@ -14,35 +15,23 @@ use std::{
 };
 use yaml_serde::{Mapping, Value};
 
-const STAGES: [Stage; 8] = [
-    Stage::System,
-    Stage::Packages,
-    Stage::Tools,
-    Stage::Fonts,
-    Stage::Dotfiles,
-    Stage::Skills,
-    Stage::Programs,
-    Stage::Desktop,
-];
-
-const AGENT_OMP: &str = "can1357/tap/omp";
-const AGENT_OPENCODE: &str = "opencode";
-const AGENT_CLAUDE: &str = "@anthropic-ai/claude-code";
-const AGENT_CODEX: &str = "@openai/codex";
-
 #[derive(Clone, Copy)]
 enum Profile {
     Default,
-    Cli,
-    Vm,
+    Preset(Preset),
 }
 
 impl Profile {
+    fn all() -> Vec<Self> {
+        let mut profiles = vec![Self::Default];
+        profiles.extend(Preset::value_variants().iter().copied().map(Self::Preset));
+        profiles
+    }
+
     fn overlay(self) -> Result<Value> {
         match self {
             Self::Default => Ok(Value::Null),
-            Self::Cli => config::parse_yaml(Preset::Cli.yaml()).context("parse cli preset"),
-            Self::Vm => config::parse_yaml(Preset::Vm.yaml()).context("parse vm preset"),
+            Self::Preset(preset) => config::parse_yaml(preset.yaml()).context("parse bundled preset"),
         }
     }
 }
@@ -51,8 +40,8 @@ impl fmt::Display for Profile {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Default => f.write_str("Default workstation"),
-            Self::Cli => f.write_str("CLI / WSL"),
-            Self::Vm => f.write_str("VM"),
+            Self::Preset(Preset::Cli) => f.write_str("CLI / WSL"),
+            Self::Preset(Preset::Vm) => f.write_str("VM"),
         }
     }
 }
@@ -66,11 +55,10 @@ pub(crate) fn create() -> Result<PathBuf> {
     }
 
     let defaults = config::parse_yaml(config::DEFAULTS).context("parse bundled defaults")?;
-    let profile =
-        Select::new("Base profile:", vec![Profile::Default, Profile::Cli, Profile::Vm]).with_vim_mode(true).prompt()?;
+    let profile = Select::new("Base profile:", Profile::all()).with_vim_mode(true).prompt()?;
     let mut target = config::merged(profile.overlay()?)?;
 
-    let stage_names: Vec<&str> = STAGES.iter().map(|stage| stage.name()).collect();
+    let stage_names: Vec<&str> = Stage::value_variants().iter().map(|stage| stage.name()).collect();
     let default_stages: Vec<usize> = stage_names
         .iter()
         .enumerate()
@@ -92,32 +80,20 @@ pub(crate) fn create() -> Result<PathBuf> {
     if chosen_stages.contains(&"tools") {
         prompt_tools(&defaults, &mut target)?;
     }
-    if chosen_stages.contains(&"packages") || chosen_stages.contains(&"tools") {
-        prompt_coding_agents(
-            &defaults,
-            &mut target,
-            chosen_stages.contains(&"packages"),
-            chosen_stages.contains(&"tools"),
-        )?;
-    }
     if chosen_stages.contains(&"fonts") {
-        let picked = prompt_string_list("Nerd Fonts:", &defaults, &target, &["fonts", "nerd"], &[])?;
-        set_string_list(&mut target, &["fonts", "nerd"], picked);
+        prompt_and_set_list("Nerd Fonts:", &defaults, &mut target, &["fonts", "nerd"])?;
     }
     if chosen_stages.contains(&"dotfiles") {
-        let all = prompt_string_list("Dotfiles (all platforms):", &defaults, &target, &["dotfiles", "all"], &[])?;
-        set_string_list(&mut target, &["dotfiles", "all"], all);
-        let os_key = if cfg!(target_os = "macos") { "macos" } else { "linux" };
-        let os_label = if cfg!(target_os = "macos") { "Dotfiles (macOS):" } else { "Dotfiles (Linux):" };
-        let os_dots = prompt_string_list(os_label, &defaults, &target, &["dotfiles", os_key], &[])?;
-        set_string_list(&mut target, &["dotfiles", os_key], os_dots);
+        prompt_and_set_list("Dotfiles (all platforms):", &defaults, &mut target, &["dotfiles", "all"])?;
+        let (os_key, os_label) =
+            if cfg!(target_os = "macos") { ("macos", "Dotfiles (macOS):") } else { ("linux", "Dotfiles (Linux):") };
+        prompt_and_set_list(os_label, &defaults, &mut target, &["dotfiles", os_key])?;
     }
     if chosen_stages.contains(&"skills") {
-        let skills = prompt_string_list("Agent skills:", &defaults, &target, &["skills"], &[])?;
-        set_string_list(&mut target, &["skills"], skills);
+        prompt_and_set_list("Agent skills:", &defaults, &mut target, &["skills"])?;
     }
     if chosen_stages.contains(&"programs") && !cfg!(target_os = "macos") {
-        prompt_linux_programs(&mut target)?;
+        prompt_linux_programs(&defaults, &mut target)?;
     }
 
     let yaml = render_diff(&defaults, &target)?;
@@ -126,52 +102,21 @@ pub(crate) fn create() -> Result<PathBuf> {
 }
 
 fn prompt_packages(defaults: &Value, target: &mut Value) -> Result<()> {
-    let agent_formulae = [AGENT_OMP, AGENT_OPENCODE];
-    let formulae = prompt_string_list(
-        "Homebrew formulae:",
-        defaults,
-        target,
-        &["packages", "homebrew", "formulae"],
-        &agent_formulae,
-    )?;
-    // preserve any pre-existing agent formulae until the coding-agents prompt runs
-    let mut kept_agents: Vec<String> = string_list(target, &["packages", "homebrew", "formulae"])
-        .into_iter()
-        .filter(|item| agent_formulae.contains(&item.as_str()))
-        .collect();
-    kept_agents.extend(formulae);
-    let ordered = order_like_defaults(&string_list(defaults, &["packages", "homebrew", "formulae"]), kept_agents);
-    set_string_list(target, &["packages", "homebrew", "formulae"], ordered);
-
-    let casks = prompt_string_list("Homebrew casks:", defaults, target, &["packages", "homebrew", "casks"], &[])?;
-    set_string_list(target, &["packages", "homebrew", "casks"], casks);
+    prompt_and_set_list("Homebrew formulae:", defaults, target, &["packages", "homebrew", "formulae"])?;
+    prompt_and_set_list("Homebrew casks:", defaults, target, &["packages", "homebrew", "casks"])?;
 
     if cfg!(target_os = "macos") {
-        let mac_formulae = prompt_string_list(
+        prompt_and_set_list(
             "macOS Homebrew formulae:",
             defaults,
             target,
             &["packages", "macos", "homebrew", "formulae"],
-            &[],
         )?;
-        set_string_list(target, &["packages", "macos", "homebrew", "formulae"], mac_formulae);
-        let mac_casks = prompt_string_list(
-            "macOS Homebrew casks:",
-            defaults,
-            target,
-            &["packages", "macos", "homebrew", "casks"],
-            &[],
-        )?;
-        set_string_list(target, &["packages", "macos", "homebrew", "casks"], mac_casks);
+        prompt_and_set_list("macOS Homebrew casks:", defaults, target, &["packages", "macos", "homebrew", "casks"])?;
     } else {
-        let apt = prompt_string_list("APT packages:", defaults, target, &["packages", "linux", "apt", "install"], &[])?;
-        set_string_list(target, &["packages", "linux", "apt", "install"], apt);
-
+        prompt_and_set_list("APT packages:", defaults, target, &["packages", "linux", "apt", "install"])?;
         prompt_apt_repos(defaults, target)?;
-
-        let flatpak =
-            prompt_string_list("Flatpak apps:", defaults, target, &["packages", "linux", "flatpak", "apps"], &[])?;
-        set_string_list(target, &["packages", "linux", "flatpak", "apps"], flatpak);
+        prompt_and_set_list("Flatpak apps:", defaults, target, &["packages", "linux", "flatpak", "apps"])?;
     }
     Ok(())
 }
@@ -192,7 +137,15 @@ fn prompt_apt_repos(defaults: &Value, target: &mut Value) -> Result<()> {
 }
 
 fn prompt_tools(defaults: &Value, target: &mut Value) -> Result<()> {
-    let runtimes = ["rust", "node", "python", "go"];
+    // every string-valued key under `defaults.tools` is a language toolchain
+    let runtimes: Vec<String> = get_path(defaults, &["tools"])
+        .and_then(Value::as_mapping)
+        .map(|map| {
+            map.iter()
+                .filter_map(|(key, val)| val.is_string().then(|| key.as_str().map(str::to_owned)).flatten())
+                .collect()
+        })
+        .unwrap_or_default();
     let checked: Vec<usize> = runtimes
         .iter()
         .enumerate()
@@ -200,9 +153,9 @@ fn prompt_tools(defaults: &Value, target: &mut Value) -> Result<()> {
         .map(|(i, _)| i)
         .collect();
     let chosen =
-        MultiSelect::new("Toolchains:", runtimes.to_vec()).with_default(&checked).with_vim_mode(true).prompt()?;
-    for key in runtimes {
-        if !chosen.contains(&key) {
+        MultiSelect::new("Toolchains:", runtimes.clone()).with_default(&checked).with_vim_mode(true).prompt()?;
+    for key in &runtimes {
+        if !chosen.contains(key) {
             remove_key(target, &["tools", key]);
         } else if get_path(target, &["tools", key]).is_none()
             && let Some(default_val) = get_path(defaults, &["tools", key]).cloned()
@@ -210,118 +163,59 @@ fn prompt_tools(defaults: &Value, target: &mut Value) -> Result<()> {
             set_path(target, &["tools", key], default_val);
         }
     }
-    if chosen.contains(&"node") {
-        let agent_npm = [AGENT_CLAUDE, AGENT_CODEX];
-        let npm = prompt_string_list("Global npm packages:", defaults, target, &["tools", "npm"], &agent_npm)?;
-        set_string_list(target, &["tools", "npm"], npm);
+    if chosen.iter().any(|key| key == "node") {
+        prompt_and_set_list("Global npm packages:", defaults, target, &["tools", "npm"])?;
     } else {
         set_string_list(target, &["tools", "npm"], Vec::new());
     }
     Ok(())
 }
 
-fn prompt_coding_agents(defaults: &Value, target: &mut Value, has_packages: bool, has_tools: bool) -> Result<()> {
-    let mut options = Vec::new();
-    if has_packages {
-        options.extend(["omp", "opencode"]);
-    }
-    if has_tools {
-        options.extend(["claude-code", "codex"]);
-    }
-    let current_formulae = string_list(target, &["packages", "homebrew", "formulae"]);
-    let current_npm = string_list(target, &["tools", "npm"]);
-    let checked: Vec<usize> = options
+fn prompt_linux_programs(defaults: &Value, target: &mut Value) -> Result<()> {
+    // derive opt-in group toggles from Linux programs defining a boolean `group` key in defaults
+    let programs: Vec<String> = get_path(defaults, &["programs", "linux"])
+        .and_then(Value::as_mapping)
+        .map(|map| {
+            map.iter()
+                .filter_map(|(key, val)| {
+                    val.get("group").and_then(Value::as_bool).and_then(|_| key.as_str().map(str::to_owned))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let labels: Vec<String> = programs.iter().map(|name| format!("{name}.group")).collect();
+    let checked: Vec<usize> = programs
         .iter()
         .enumerate()
-        .filter(|(_, agent)| match **agent {
-            "omp" => current_formulae.iter().any(|item| item == AGENT_OMP),
-            "opencode" => current_formulae.iter().any(|item| item == AGENT_OPENCODE),
-            "claude-code" => current_npm.iter().any(|item| item == AGENT_CLAUDE),
-            "codex" => current_npm.iter().any(|item| item == AGENT_CODEX),
-            _ => false,
+        .filter(|(_, name)| {
+            get_path(target, &["programs", "linux", name, "group"]).and_then(Value::as_bool).unwrap_or(false)
         })
         .map(|(i, _)| i)
         .collect();
-    let chosen = MultiSelect::new("Coding agents:", options).with_default(&checked).with_vim_mode(true).prompt()?;
-    apply_coding_agents(defaults, target, &chosen, has_packages, has_tools);
-    Ok(())
-}
-
-fn apply_coding_agents(defaults: &Value, target: &mut Value, chosen: &[&str], has_packages: bool, has_tools: bool) {
-    if has_packages {
-        let mut formulae: Vec<String> = string_list(target, &["packages", "homebrew", "formulae"])
-            .into_iter()
-            .filter(|item| item != AGENT_OMP && item != AGENT_OPENCODE)
-            .collect();
-        if chosen.contains(&"omp") {
-            formulae.push(AGENT_OMP.into());
-        }
-        if chosen.contains(&"opencode") {
-            formulae.push(AGENT_OPENCODE.into());
-        }
-        let ordered = order_like_defaults(&string_list(defaults, &["packages", "homebrew", "formulae"]), formulae);
-        set_string_list(target, &["packages", "homebrew", "formulae"], ordered);
-    }
-    if has_tools {
-        let mut npm: Vec<String> = string_list(target, &["tools", "npm"])
-            .into_iter()
-            .filter(|item| item != AGENT_CLAUDE && item != AGENT_CODEX)
-            .collect();
-        if chosen.contains(&"claude-code") {
-            npm.push(AGENT_CLAUDE.into());
-        }
-        if chosen.contains(&"codex") {
-            npm.push(AGENT_CODEX.into());
-        }
-        if !npm.is_empty()
-            && get_path(target, &["tools", "node"]).is_none()
-            && let Some(node) = get_path(defaults, &["tools", "node"]).cloned()
-        {
-            set_path(target, &["tools", "node"], node);
-        }
-        let ordered = order_like_defaults(&string_list(defaults, &["tools", "npm"]), npm);
-        set_string_list(target, &["tools", "npm"], ordered);
-    }
-}
-
-fn prompt_linux_programs(target: &mut Value) -> Result<()> {
-    let options = ["docker.group", "libvirt.group"];
-    let checked: Vec<usize> = options
-        .iter()
-        .enumerate()
-        .filter(|(_, key)| {
-            let group = key.split('.').next().unwrap_or_default();
-            get_path(target, &["programs", "linux", group, "group"]).and_then(Value::as_bool).unwrap_or(false)
-        })
-        .map(|(i, _)| i)
-        .collect();
-    let chosen = MultiSelect::new("Linux privileged groups (opt-in):", options.to_vec())
+    let chosen = MultiSelect::new("Linux privileged groups (opt-in):", labels)
         .with_default(&checked)
         .with_vim_mode(true)
         .prompt()?;
-    set_path(target, &["programs", "linux", "docker", "group"], Value::Bool(chosen.contains(&"docker.group")));
-    set_path(target, &["programs", "linux", "libvirt", "group"], Value::Bool(chosen.contains(&"libvirt.group")));
+    for name in &programs {
+        let enabled = chosen.iter().any(|label| label == &format!("{name}.group"));
+        set_path(target, &["programs", "linux", name, "group"], Value::Bool(enabled));
+    }
     Ok(())
 }
 
-fn prompt_string_list(
-    label: &str,
-    defaults: &Value,
-    target: &Value,
-    path: &[&str],
-    exclude: &[&str],
-) -> Result<Vec<String>> {
-    let mut options: Vec<String> =
-        string_list(defaults, path).into_iter().filter(|item| !exclude.contains(&item.as_str())).collect();
+fn prompt_and_set_list(label: &str, defaults: &Value, target: &mut Value, path: &[&str]) -> Result<()> {
+    let mut options = string_list(defaults, path);
     let current = string_list(target, path);
     for item in &current {
-        if !exclude.contains(&item.as_str()) && !options.contains(item) {
+        if !options.contains(item) {
             options.push(item.clone());
         }
     }
     let checked: Vec<usize> =
         options.iter().enumerate().filter(|(_, item)| current.contains(item)).map(|(i, _)| i).collect();
-    Ok(MultiSelect::new(label, options).with_default(&checked).with_vim_mode(true).prompt()?)
+    let picked = MultiSelect::new(label, options).with_default(&checked).with_vim_mode(true).prompt()?;
+    set_string_list(target, path, picked);
+    Ok(())
 }
 
 /// Compute minimal overlay against `defaults`, validate via `Config::from_layers`, & render YAML
@@ -375,17 +269,6 @@ fn stage_enabled(target: &Value, name: &str) -> bool {
 
 fn repo_name(value: &Value) -> Option<String> {
     value.get("name").and_then(Value::as_str).map(str::to_owned)
-}
-
-fn order_like_defaults(defaults: &[String], mut items: Vec<String>) -> Vec<String> {
-    let mut ordered = Vec::with_capacity(items.len());
-    for item in defaults {
-        if let Some(pos) = items.iter().position(|candidate| candidate == item) {
-            ordered.push(items.remove(pos));
-        }
-    }
-    ordered.extend(items);
-    ordered
 }
 
 fn get_path<'a>(root: &'a Value, path: &[&str]) -> Option<&'a Value> {
@@ -460,26 +343,6 @@ mod tests {
         let merged = config::merged(overlay).unwrap();
         assert_eq!(merged, target);
         assert_eq!(string_list(&merged, &["skills"]), skills);
-    }
-
-    #[test]
-    fn coding_agents_add_expected_packages_and_enable_node() {
-        let defaults = config::parse_yaml(config::DEFAULTS).unwrap();
-        let mut target = defaults.clone();
-        remove_key(&mut target, &["tools", "node"]);
-        set_string_list(&mut target, &["tools", "npm"], Vec::new());
-
-        apply_coding_agents(&defaults, &mut target, &["omp", "claude-code", "opencode", "codex"], true, true);
-        let yaml = render_diff(&defaults, &target).unwrap();
-        let overlay = config::parse_yaml(&yaml).unwrap();
-        let merged = config::merged(overlay).unwrap();
-        let formulae = string_list(&merged, &["packages", "homebrew", "formulae"]);
-        let npm = string_list(&merged, &["tools", "npm"]);
-        assert!(formulae.contains(&AGENT_OMP.to_owned()));
-        assert!(formulae.contains(&AGENT_OPENCODE.to_owned()));
-        assert!(npm.contains(&AGENT_CLAUDE.to_owned()));
-        assert!(npm.contains(&AGENT_CODEX.to_owned()));
-        assert!(get_path(&merged, &["tools", "node"]).is_some());
     }
 
     #[test]
