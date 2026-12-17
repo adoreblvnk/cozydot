@@ -101,7 +101,7 @@ fn update_skips_sudo_when_no_root_steps_enabled() {
     let env = TestEnv::new();
     let sudo_calls = env.root().join("sudo-calls");
     env.mock("sudo", &format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\n", sudo_calls.display()));
-    env.mock("dpkg-query", "#!/bin/sh\nexit 0\n");
+    env.mock("dpkg-query", "#!/bin/sh\nprintf 'installed\\n'\n");
     let config = "system: null\npackages: null\ntools: null\nfonts: null\ndotfiles: {all: [], linux: [], macos: []}\nskills: []\nprograms: null\ndesktop: null\n";
     env.write_config(config);
 
