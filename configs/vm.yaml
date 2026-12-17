@@ -1,12 +1,4 @@
-version: 1
-system:
-  debian: {sudo_group: true}
-  ubuntu:
-    unattended_upgrades: disabled
-    snapd: disabled
-    restricted_extras: true
-  macos:
-    xcode: {command_line_tools: true}
+# lightweight profile for virtual machines
 packages:
   homebrew:
     formulae:
@@ -44,114 +36,15 @@ packages:
         - name: wezterm
           key_url: https://apt.fury.io/wez/gpg.key
           key_path: /usr/share/keyrings/wezterm-fury.asc
-          uris: {default: 'https://apt.fury.io/wez/'}
+          uris: { default: https://apt.fury.io/wez/ }
           suite: "*"
           components: ["*"]
           packages: [wezterm-nightly]
-    flatpak: []
-    binaries:
-      - name: bitwarden
-        format: deb
-        urls:
-          x86_64: https://github.com/bitwarden/clients/releases/download/desktop-v2026.10.0/Bitwarden-2026.10.0-amd64.deb
-      - name: git-credential-manager
-        format: deb
-        urls:
-          x86_64: https://github.com/git-ecosystem/git-credential-manager/releases/download/v2.9.1/gcm-linux-x64-2.9.1.deb
-          aarch64: https://github.com/git-ecosystem/git-credential-manager/releases/download/v2.9.1/gcm-linux-arm64-2.9.1.deb
+    flatpak: { apps: [] }
   macos:
-    homebrew:
-      formulae:
-        - ffmpeg
-        - imagemagick
-        - openjdk
-        - pass
-        - vim
-        - zsh-autosuggestions
-        - zsh-syntax-highlighting
-      casks:
-        - bitwarden
-        - git-credential-manager
-        - wezterm
-tools:
-  rust: stable
-  node: lts
-  python: "3"
-  go: latest
-  npm: []
-fonts:
-  nerd: [GeistMono]
+    homebrew: { casks: [bitwarden, git-credential-manager, wezterm] }
+tools: { npm: [] }
 dotfiles:
-  replace: true
-  packages:
-    all:
-      - bat
-      - fastfetch
-      - gnupg
-      - starship
-      - wezterm
-      - zed
-    linux: [bash, git-linux, librewolf-linux]
-    macos: [git-macos, librewolf-macos, zsh]
-integrations:
-  skills: []
-  linux: {}
-desktop:
-  theme: dark
-  linux:
-    gnome:
-      button_layout: ":minimize,maximize,close" # default: ":close"
-      center_new_windows: true # default: false
-      dash_to_dock: true
-      extensions:
-        - blur-my-shell@aunetx
-        - netspeedsimplified@prateekmedia.extension
-      files:
-        show_hidden_files: true
-        sort_folders_first: true
-      idle: {timeout: 15m}
-      keyboard:
-        delay: 150 # default: 500
-        repeat_interval: 20 # default: 30
-      rounded_window_corners: true
-      terminal: wezterm # default: gnome-terminal
-  macos:
-    dialogs:
-      expand_save_panel: true
-      save_to_cloud: false
-    dock:
-      autohide: true
-      mru_spaces: false
-      show_recent_applications: false
-    finder:
-      ds_store_on_external: false
-      search_scope: SCcf # default: SCev
-      show_filename_extensions: true
-      show_hidden_files: true
-      show_path_bar: true
-      show_status_bar: true
-      sort_folders_first: true
-      warn_on_extension_change: false
-    keyboard:
-      auto_substitutions: false
-      initial_key_repeat: 15 # default: 25
-      key_repeat: 2 # default: 6
-      keyboard_navigation: true
-      press_and_hold: false
-    screenshots:
-      location: ~/Pictures/Screenshots # default: ~/Desktop
-    trackpad: {tap_to_click: true}
-updates:
-  cozydot: true
-  packages:
-    homebrew: true
-    linux:
-      apt: upgrade
-      flatpak: true
-  tools:
-    rust: true
-    node: true
-    python: true
-    go: true
-    npm: true
-  fonts: false
+  all: [bat, fastfetch, gnupg, starship, wezterm, zed]
+skills: []
+programs: null

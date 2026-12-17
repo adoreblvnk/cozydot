@@ -37,7 +37,7 @@ impl Platform {
 
     fn from_os_release(os: &OsRelease, desktop: &str, arch: Arch) -> Result<Self> {
         let distro = Distro::from_os_release(os.id())?;
-        let family = distro.family(os.id_like())?;
+        let family = distro.family();
         let distro_codename = os.version_codename().unwrap_or_default().to_owned();
         // derivatives use their base distro codename for family repositories
         let base_codename = match family {
@@ -46,10 +46,10 @@ impl Platform {
         };
         let base_codename = base_codename.unwrap_or(&distro_codename).to_owned();
         if distro == Distro::Debian && !["trixie", "forky"].contains(&distro_codename.as_str()) {
-            bail!("unsupported Debian release {distro_codename:?}; supported releases are trixie and newer");
+            bail!("unsupported Debian release {distro_codename:?}, supported releases are trixie & newer");
         }
         if distro_codename.chars().any(char::is_control) || base_codename.chars().any(char::is_control) {
-            bail!("detected distribution codenames must fit on one line and contain no control characters");
+            bail!("detected distribution codenames must fit on 1 line & contain no control characters");
         }
         Ok(Self {
             identity: PlatformIdentity::Linux { distro, family },
@@ -64,8 +64,6 @@ impl Platform {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Ord, PartialOrd)]
 pub enum Distro {
     Ubuntu,
-    LinuxMint,
-    Pop,
     Debian,
 }
 
@@ -73,28 +71,15 @@ impl Distro {
     fn from_os_release(value: &str) -> Result<Self> {
         match value {
             "ubuntu" => Ok(Self::Ubuntu),
-            "linuxmint" => Ok(Self::LinuxMint),
-            "pop" => Ok(Self::Pop),
             "debian" => Ok(Self::Debian),
-            _ => bail!("unsupported distro {value:?}; supported distros: Debian, Ubuntu, Pop!_OS, Linux Mint"),
+            _ => bail!("unsupported distro {value:?}, supported distros: Debian, Ubuntu"),
         }
     }
 
-    fn family<'a>(self, id_like: Option<impl Iterator<Item = &'a str>>) -> Result<Family> {
+    fn family(self) -> Family {
         match self {
-            Self::Ubuntu | Self::Pop => Ok(Family::Ubuntu),
-            Self::Debian => Ok(Family::Debian),
-            Self::LinuxMint => {
-                let id_likes = id_like.into_iter().flatten().collect::<Vec<_>>();
-                // regular Mint lists Ubuntu & Debian; LMDE lists Debian only
-                if id_likes.contains(&"ubuntu") {
-                    Ok(Family::Ubuntu)
-                } else if id_likes.contains(&"debian") {
-                    Ok(Family::Debian)
-                } else {
-                    bail!("unsupported linuxmint base family in ID_LIKE {id_likes:?}; expected ubuntu or debian");
-                }
-            }
+            Self::Ubuntu => Family::Ubuntu,
+            Self::Debian => Family::Debian,
         }
     }
 }
@@ -119,7 +104,7 @@ pub enum DesktopKind {
 
 impl DesktopKind {
     fn from_environment(value: &str) -> Self {
-        // XDG_CURRENT_DESKTOP may be vendor-prefixed or contain multiple desktop names
+        // XDG_CURRENT_DESKTOP may be vendor-prefixed / hold multiple desktop names
         if value.to_ascii_lowercase().contains("gnome") { Self::Gnome } else { Self::None }
     }
 
@@ -143,7 +128,7 @@ impl Arch {
         match value {
             "x86_64" | "amd64" => Ok(Self::X86_64),
             "aarch64" | "arm64" => Ok(Self::Aarch64),
-            _ => bail!("unsupported architecture {value:?}; supported architectures: x86_64, aarch64"),
+            _ => bail!("unsupported architecture {value:?}, supported architectures: x86_64, aarch64"),
         }
     }
 

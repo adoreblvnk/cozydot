@@ -97,7 +97,7 @@ fn change_packages(label: &str, command: &[&str], packages: impl IntoIterator<It
 fn is_installed(package: &str) -> Result<bool> {
     let output = host::output("dpkg-query", ["-W", "-f=${db:Status-Status}\\n", "--", package])?;
     if !output.status.success() {
-        // dpkg-query exit 1 means no matching package; other failures remain errors
+        // dpkg-query error code 1 means no matching package
         if output.status.code() == Some(1) {
             return Ok(false);
         }

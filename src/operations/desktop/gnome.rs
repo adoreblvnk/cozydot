@@ -69,7 +69,7 @@ pub(crate) fn set_color_scheme(color_scheme: Theme) -> Result<()> {
 pub(crate) fn set_terminal(executable: &str) -> Result<()> {
     ensure!(host::has_executable_on_path(executable), "desktop terminal executable {executable:?} is unavailable");
     set_xdg_terminal(executable)?;
-    // Ubuntu provides this media key; upstream GNOME needs a custom binding
+    // Ubuntu provides this media key but upstream GNOME needs a custom binding
     if !host::output("/usr/bin/gsettings", ["get", GNOME_MEDIA_KEYS, "terminal"])
         .is_ok_and(|output| output.status.success())
     {
@@ -110,7 +110,7 @@ fn ensure_gnome_terminal_shortcut(executable: &str) -> Result<()> {
     let output = host::run("gsettings get", "/usr/bin/gsettings", ["get", GNOME_MEDIA_KEYS, "custom-keybindings"])?;
     let keybindings = stdout_line(&output.stdout, "gsettings get custom-keybindings")?;
     let quoted_path = format!("'{GNOME_TERMINAL_SHORTCUT}'");
-    // gsettings renders an empty string array as [] or @as []
+    // gsettings renders an empty string array as [] / @as []
     let updated = if keybindings.contains(&quoted_path) {
         None
     } else if matches!(keybindings, "[]" | "@as []") {
@@ -248,7 +248,7 @@ fn select_extension_version(input: &str, shell_version: &str) -> Result<u64> {
 
     let response: Response = serde_json::from_str(input).context("parse GNOME extension JSON")?;
     let mut candidate = shell_version;
-    // metadata may key compatibility by the full shell version or a shorter parent
+    // metadata may key compatibility by the full shell version / a shorter parent
     loop {
         if let Some(extension) = response.shell_version_map.get(candidate) {
             return Ok(extension.version);

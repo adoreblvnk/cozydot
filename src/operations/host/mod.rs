@@ -2,6 +2,7 @@ use std::{ffi::OsStr, ffi::OsString, fs, os::unix::fs::PermissionsExt, path::Pat
 
 use anyhow::{Context, Result, bail, ensure};
 
+pub(crate) mod git_identity;
 pub(crate) mod privileged_file;
 pub(crate) mod shell;
 pub(crate) mod sudo;
@@ -97,7 +98,7 @@ pub(crate) fn require_regular_executable(path: &Path, description: &str, unavail
     path_program(path, description)
 }
 
-/// Returns stdout as 1 line after removing trailing newline. Rejects empty / multiline stdout.
+/// Stdout as 1 line without its trailing newline, rejecting empty / multiline stdout
 pub(crate) fn stdout_line<'a>(bytes: &'a [u8], command: &str) -> Result<&'a str> {
     let output = std::str::from_utf8(bytes).with_context(|| format!("{command} returned non-UTF-8 output"))?;
     let record = output.strip_suffix('\n').unwrap_or(output);

@@ -13,8 +13,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-      - name: Check generated configurations
-        run: scripts/generate-configs.sh --check
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Run Clippy

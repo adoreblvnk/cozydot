@@ -1,4 +1,7 @@
-use std::{env, path::PathBuf};
+use std::{
+    env,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result, ensure};
 
@@ -16,6 +19,20 @@ pub(crate) fn config_dir() -> Result<PathBuf> {
 
 pub(crate) fn state_home() -> Result<PathBuf> {
     xdg_home("XDG_STATE_HOME", ".local/state")
+}
+
+pub(crate) fn data_home() -> Result<PathBuf> {
+    xdg_home("XDG_DATA_HOME", ".local/share")
+}
+
+/// `~/.config/cozydot/config.yaml`
+pub(crate) fn config_path() -> Result<PathBuf> {
+    Ok(config_dir()?.join("config.yaml"))
+}
+
+/// `path` with `~` in place of $HOME
+pub(crate) fn tilde(path: &Path) -> Result<PathBuf> {
+    Ok(path.strip_prefix(home()?).map_or_else(|_| path.to_path_buf(), |relative| Path::new("~").join(relative)))
 }
 
 fn xdg_home(variable: &str, default: &str) -> Result<PathBuf> {

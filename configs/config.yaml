@@ -1,10 +1,10 @@
-version: 1
 system:
-  debian: {sudo_group: true}
-  ubuntu:
-    unattended_upgrades: disabled
-    snapd: disabled
-    restricted_extras: true
+  linux:
+    debian: {sudo_group: true}
+    ubuntu:
+      unattended_upgrades: disabled
+      snapd: disabled
+      restricted_extras: true
   macos:
     xcode: {command_line_tools: true}
 packages:
@@ -35,6 +35,7 @@ packages:
       - yq
       - zoxide
     casks: [gimp, localsend, obsidian, onlyoffice, recordly, shotcut, zed]
+    update: true
   linux:
     apt:
       install:
@@ -49,6 +50,7 @@ packages:
         - vim
         - virt-manager
         - wl-clipboard
+      update: upgrade
       repos:
         - name: docker
           key_url: https://download.docker.com/linux/ubuntu/gpg
@@ -98,10 +100,12 @@ packages:
           components: ["*"]
           packages: [wezterm-nightly]
     flatpak:
-      - com.discordapp.Discord
-      - com.obsproject.Studio
-      - net.sapples.LiveCaptions
-      - org.telegram.desktop
+      apps:
+        - com.discordapp.Discord
+        - com.obsproject.Studio
+        - net.sapples.LiveCaptions
+        - org.telegram.desktop
+      update: true
     binaries:
       - name: bitwarden
         format: deb
@@ -141,46 +145,38 @@ tools:
   python: "3"
   go: latest
   npm: ["@slidev/cli", firecrawl-cli, skills]
+  update: true
 fonts:
   nerd: [GeistMono]
+  update: false
 dotfiles:
   replace: true
-  packages:
-    all:
-      - bat
-      - bottom
-      - fastfetch
-      - gnupg
-      - omp
-      - starship
-      - wezterm
-      - yazi
-      - zed
-    linux: [bash, git-linux, librewolf-linux]
-    macos: [git-macos, librewolf-macos, zsh]
-integrations:
-  skills:
-    - addyosmani/web-quality-skills@accessibility
-    - addyosmani/web-quality-skills@web-quality-audit
-    - adoreblvnk/cozydot@md-to-pdf
-    - astral-sh/claude-code-plugins@uv
-    - firecrawl/cli@firecrawl
-    - mattpocock/skills@writing-for-agents
-    - microsoft/playwright-cli@playwright-cli
-    - multica-ai/andrej-karpathy-skills@karpathy-guidelines
-    - pbakaus/impeccable@impeccable
-    - slidevjs/slidev@slidev
-    - upstash/context7@find-docs
-    - vercel-labs/skills@find-skills
-    - xberg-io/xberg@xberg
-    - yamadashy/repomix@repomix-explorer
+  all: [bat, bottom, fastfetch, gnupg, omp, starship, wezterm, yazi, zed]
+  linux: [bash, git-linux, librewolf-linux]
+  macos: [git-macos, librewolf-macos, zsh]
+skills:
+  - addyosmani/web-quality-skills@accessibility
+  - addyosmani/web-quality-skills@web-quality-audit
+  - adoreblvnk/cozydot@md-to-pdf
+  - astral-sh/claude-code-plugins@uv
+  - firecrawl/cli@firecrawl
+  - mattpocock/skills@writing-for-agents
+  - microsoft/playwright-cli@playwright-cli
+  - multica-ai/andrej-karpathy-skills@karpathy-guidelines
+  - pbakaus/impeccable@impeccable
+  - slidevjs/slidev@slidev
+  - upstash/context7@find-docs
+  - vercel-labs/skills@find-skills
+  - xberg-io/xberg@xberg
+  - yamadashy/repomix@repomix-explorer
+programs:
   linux:
     docker:
-      group: true
+      group: false
       logging:
         driver: local
         max_size: 10m
-    libvirt: {group: true}
+    libvirt: {group: false}
 desktop:
   theme: dark
   linux:
@@ -226,17 +222,3 @@ desktop:
     screenshots:
       location: ~/Pictures/Screenshots # default: ~/Desktop
     trackpad: {tap_to_click: true}
-updates:
-  cozydot: true
-  packages:
-    homebrew: true
-    linux:
-      apt: upgrade
-      flatpak: true
-  tools:
-    rust: true
-    node: true
-    python: true
-    go: true
-    npm: true
-  fonts: false
