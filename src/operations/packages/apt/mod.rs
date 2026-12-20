@@ -1,8 +1,10 @@
+//! Install, purge, upgrade & query Debian/Ubuntu APT packages
+
 use anyhow::Result;
 use std::path::Path;
 
 use crate::config::AptUpgrade;
-use crate::operations::host::{self, privileged_file::write_atomic};
+use crate::operations::host::{self, privileged_file};
 
 pub(crate) mod repo;
 
@@ -21,11 +23,11 @@ pub(crate) fn set_unattended_upgrades(enabled: bool) -> Result<()> {
     };
     if enabled {
         install(&["unattended-upgrades".into()])?;
-        write_atomic(Path::new(AUTO_UPGRADES), contents, "unattended-upgrades periodic configuration")?;
+        privileged_file::write(Path::new(AUTO_UPGRADES), contents, "unattended-upgrades periodic configuration")?;
         let args = ["systemctl", "enable", "--now", "unattended-upgrades.service"];
         host::run("unattended-upgrades service enablement", "sudo", args)?;
     } else {
-        write_atomic(Path::new(AUTO_UPGRADES), contents, "unattended-upgrades periodic configuration")?;
+        privileged_file::write(Path::new(AUTO_UPGRADES), contents, "unattended-upgrades periodic configuration")?;
         if host::is_systemd_unit_enabled_or_active("unattended-upgrades.service")? {
             let args = ["systemctl", "disable", "--now", "unattended-upgrades.service"];
             host::run("unattended-upgrades service disablement", "sudo", args)?;
@@ -85,6 +87,7 @@ pub fn upgrade(command: AptUpgrade) -> Result<()> {
     Ok(())
 }
 
+// run non-interactive apt-get install / purge with a package list
 fn change_packages(label: &str, command: &[&str], packages: impl IntoIterator<Item = String>) -> Result<()> {
     let mut args = vec!["DEBIAN_FRONTEND=noninteractive".to_owned(), "apt-get".to_owned()];
     args.extend(command.iter().map(|value| (*value).to_owned()));
@@ -97,7 +100,7 @@ fn change_packages(label: &str, command: &[&str], packages: impl IntoIterator<It
 fn is_installed(package: &str) -> Result<bool> {
     let output = host::output("dpkg-query", ["-W", "-f=${db:Status-Status}\\n", "--", package])?;
     if !output.status.success() {
-        // dpkg-query exit 1 means no matching package; other failures remain errors
+        // dpkg-query error code 1 means no matching package
         if output.status.code() == Some(1) {
             return Ok(false);
         }

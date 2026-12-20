@@ -1,4 +1,4 @@
-//! In-place terminal spinner for step status reporting.
+//! In-place terminal spinner for step status reporting
 
 use anyhow::{Context, Result};
 use std::{
@@ -13,6 +13,7 @@ use crate::style::STATUS;
 // braille frames from cli-spinners
 const SPINNER_FRAMES: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
+// stop the spinner thread & clear the line if the operation panics, otherwise thread::scope would hang
 struct PanicGuard<'a>(&'a AtomicBool);
 
 impl Drop for PanicGuard<'_> {
@@ -24,7 +25,7 @@ impl Drop for PanicGuard<'_> {
     }
 }
 
-// modeled on GitHub CLI (gh) & npm prefix spinner style
+// run command with spinner style
 pub(crate) fn run<T>(status: &'static str, subject: &str, operation: impl FnOnce() -> Result<T>) -> Result<T> {
     // check TTY & CI environment before animating
     if !stderr().is_terminal() || std::env::var_os("CI").is_some() {
@@ -52,6 +53,7 @@ pub(crate) fn run<T>(status: &'static str, subject: &str, operation: impl FnOnce
         let result = operation().with_context(|| format!("{} {subject}", status.to_lowercase()));
         stop.store(true, Ordering::Relaxed);
         let _ = handle.join();
+        // disarm PanicGuard on normal completion since we already stopped the spinner
         std::mem::forget(guard);
 
         if result.is_ok() {

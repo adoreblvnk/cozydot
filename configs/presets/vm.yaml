@@ -1,0 +1,38 @@
+# lightweight preset for virtual machines
+packages:
+  homebrew:
+    formulae:
+      - bat
+      - cmake
+      - fastfetch
+      - fd
+      - fzf
+      - gh
+      - jq
+      - oxfmt
+      - oxlint
+      - panache
+      - pass
+      - sevenzip
+      - shfmt
+      - starship
+      - tlrc
+      - yq
+    casks: []
+  linux:
+    apt:
+      repos:
+        - name: wezterm
+          key_url: https://apt.fury.io/wez/gpg.key
+          key_path: /usr/share/keyrings/wezterm-fury.asc
+          uris: { default: https://apt.fury.io/wez/ }
+          suite: "*"
+          components: ["*"]
+          packages: [wezterm-nightly]
+  macos:
+    homebrew: { casks: [bitwarden, git-credential-manager, wezterm@nightly] }
+tools: { npm: [] }
+dotfiles:
+  all: [bat, fastfetch, gnupg, starship, wezterm, zed]
+skills: []
+programs: null

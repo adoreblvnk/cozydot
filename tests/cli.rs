@@ -1,4 +1,4 @@
-//! Integration tests ordered from CLI surface to local state, system mutation, and installation.
+//! Integration tests ordered from CLI surface to local state, system mutation & installation
 
 mod util;
 
@@ -10,139 +10,51 @@ use util::{MINIMAL_CONFIG, TestEnv};
 #[test]
 fn cli_accepts_standard_flags() {
     let env = TestEnv::new();
-    let cozydot = || env.cozydot();
+    let help = env.cozydot().arg("--help").assert().success();
+    help.stdout(predicate::str::contains("Usage:")).stdout(predicate::str::contains("update"));
 
-    cozydot()
-        .arg("--help")
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("Usage:"))
-        .stdout(predicate::str::contains("update"));
-
-    cozydot().args(["update", "--help"]).assert().success().stdout(predicate::str::contains("--self"));
-
-    cozydot().arg("--version").assert().success().stdout(predicate::str::contains("cozydot"));
+    env.cozydot().args(["update", "--help"]).assert().success().stdout(predicate::str::contains("--self"));
+    env.cozydot().arg("--version").assert().success().stdout(predicate::str::contains("cozydot"));
 
     // parameterless invocation prints help instead of failing
-    cozydot().assert().success().stdout(predicate::str::contains("Usage:"));
+    env.cozydot().assert().success().stdout(predicate::str::contains("Usage:"));
 }
 
-// a config without `version: 1` fails check
+// no config.yaml runs from the defaults, while a broken config.yaml fails with the key path
 #[test]
-fn cli_rejects_unversioned_or_legacy_configs() {
+fn check_merges_config_over_defaults() {
     let env = TestEnv::new();
+    env.cozydot().env("XDG_CURRENT_DESKTOP", "GNOME").arg("check").assert().success();
 
-    // scaffold the current config, then strip its version field
-    env.cozydot().arg("init").assert().success();
-    let path = env.root().join("cozydot/cozydot.yaml");
-    let config = fs::read_to_string(&path).unwrap();
-    fs::write(&path, config.replace("version: 1\n", "")).unwrap();
-
-    env.cozydot().arg("check").assert().failure().stderr(predicate::str::contains("version"));
+    env.write_config("tools: {nod: lts}\n");
+    env.cozydot().arg("check").assert().failure().stderr(predicate::str::contains("tools.nod"));
 }
 
-// initial init scaffolds default config & bundled dotfiles
+// every preset writes a valid config.yaml & config use never replaces an existing one
 #[test]
-fn init_scaffolds_default_config_and_dotfiles() {
+fn config_use_writes_preset_without_overwriting() {
     let env = TestEnv::new();
-    let active_config = env.root().join("cozydot/cozydot.yaml");
-    let bashrc = env.root().join("cozydot/dotfiles/bash/.bashrc");
+    let config = env.root().join("cozydot/config.yaml");
 
-    env.cozydot().arg("init").assert().success();
-    assert!(active_config.exists());
-    assert!(bashrc.exists());
-    assert!(!env.root().join("cozydot/.managed-files").exists());
+    for preset in ["cli", "vm", "none"] {
+        env.cozydot().args(["config", "use", preset]).assert().success();
+        env.cozydot().env("XDG_CURRENT_DESKTOP", "GNOME").arg("check").assert().success();
+        fs::remove_file(&config).unwrap();
+    }
+    env.cozydot().args(["config", "use", "cli"]).assert().success();
+
+    fs::write(&config, "skills: []\n").unwrap();
+    env.cozydot().args(["config", "use", "vm"]).assert().failure().stderr(predicate::str::contains("already exists"));
+    assert_eq!(fs::read_to_string(&config).unwrap(), "skills: []\n");
 }
 
-// 2nd init fails when config or dotfiles already exist unless --force is passed
+// unlink materializes leaf symlinks & unfolded directories into regular files
 #[test]
-fn init_refuses_overwrite_without_force() {
-    let env = TestEnv::new();
-    let active_config = env.root().join("cozydot/cozydot.yaml");
-    let bashrc = env.root().join("cozydot/dotfiles/bash/.bashrc");
-
-    env.cozydot().arg("init").assert().success();
-    fs::write(&active_config, "user tuned edit\n").unwrap();
-
-    env.cozydot().arg("init").assert().failure().stderr(predicate::str::contains("already exist"));
-    assert_eq!(fs::read_to_string(&active_config).unwrap(), "user tuned edit\n");
-
-    // also refuses if cozydot.yaml is absent but dotfiles/ exists
-    fs::remove_file(&active_config).unwrap();
-    env.cozydot().arg("init").assert().failure().stderr(predicate::str::contains("already exist"));
-    assert!(bashrc.exists());
-}
-
-// --force overwrites existing config & dotfiles
-#[test]
-fn init_force_overwrites_existing_configuration() {
-    let env = TestEnv::new();
-    let active_config = env.root().join("cozydot/cozydot.yaml");
-    let bashrc = env.root().join("cozydot/dotfiles/bash/.bashrc");
-
-    env.cozydot().arg("init").assert().success();
-    fs::write(&active_config, "user tuned edit\n").unwrap();
-    fs::write(&bashrc, "alias g=git\n").unwrap();
-
-    env.cozydot().args(["init", "--force"]).assert().success();
-
-    assert_ne!(fs::read_to_string(&active_config).unwrap(), "user tuned edit\n");
-    assert_ne!(fs::read_to_string(&bashrc).unwrap(), "alias g=git\n");
-}
-
-// stow conflict aborts & leaves ~/.bashrc untouched; --replace backs it up first
-#[test]
-fn dotfiles_refuse_conflicts_without_replace_flag() {
-    let env = TestEnv::new();
-
-    // --version satisfies the CLI check, --simulate reports a conflict, installs succeed
-    env.mock(
-        "stow",
-        r#"#!/bin/sh
-case "$*" in
-  *--simulate*) exit 2 ;;
-  *) exit 0 ;;
-esac
-"#,
-    );
-
-    // bash applies on both platforms so the suite covers macOS runners too
-    env.write_config(&MINIMAL_CONFIG.replace(
-        r#"    linux: []
-    macos: []"#,
-        r#"    linux:
-      - bash
-    macos:
-      - bash"#,
-    ));
-    fs::create_dir_all(env.root().join("cozydot/dotfiles/bash")).unwrap();
-    fs::write(env.root().join("cozydot/dotfiles/bash/.bashrc"), "cozydot bashrc\n").unwrap();
-    fs::write(env.home().join(".bashrc"), "user bashrc\n").unwrap();
-
-    env.cozydot().arg("dotfiles").assert().failure().stderr(predicate::str::contains("stow"));
-    assert_eq!(fs::read_to_string(env.home().join(".bashrc")).unwrap(), "user bashrc\n");
-
-    // --replace backs up the conflicting file before Stow claims the target
-    env.cozydot().args(["dotfiles", "--replace"]).assert().success();
-    assert!(!env.home().join(".bashrc").exists());
-    let backups = env.state_home().join("cozydot/dotfile-backups");
-    let backup = fs::read_dir(backups).unwrap().next().unwrap().unwrap().path().join("bash/.bashrc");
-    assert_eq!(fs::read_to_string(backup).unwrap(), "user bashrc\n");
-}
-
-// dotfiles -u materializes leaf symlinks & unfolded directories into regular files
-#[test]
-fn dotfiles_unlink_materializes_symlinks_into_standalone_files() {
+fn unlink_materializes_symlinks_into_standalone_files() {
     let env = TestEnv::new();
     env.write_config(&MINIMAL_CONFIG.replace(
-        r#"    linux: []
-    macos: []"#,
-        r#"    linux:
-      - bash
-      - wezterm
-    macos:
-      - bash
-      - wezterm"#,
+        "dotfiles: {all: [], linux: [], macos: []}",
+        "dotfiles: {all: [bash, wezterm], linux: [], macos: []}",
     ));
 
     // set up cozydot package files
@@ -164,23 +76,16 @@ fn dotfiles_unlink_materializes_symlinks_into_standalone_files() {
     std::os::unix::fs::symlink(&wezterm_dir, &wezterm_dest).unwrap();
 
     // unlink converts symlinks to standalone copies
-    env.cozydot().args(["dotfiles", "-u"]).assert().success();
+    env.cozydot().arg("unlink").assert().success();
 
-    let bash_meta = fs::symlink_metadata(&bash_dest).unwrap();
-    assert!(bash_meta.file_type().is_file());
+    assert!(fs::symlink_metadata(&bash_dest).unwrap().file_type().is_file());
     assert_eq!(fs::read_to_string(&bash_dest).unwrap(), "cozydot bashrc\n");
 
-    let wezterm_meta = fs::symlink_metadata(&wezterm_dest).unwrap();
-    assert!(wezterm_meta.file_type().is_dir());
+    assert!(fs::symlink_metadata(&wezterm_dest).unwrap().file_type().is_dir());
 
     let lua_dest = wezterm_dest.join("wezterm.lua");
-    let lua_meta = fs::symlink_metadata(&lua_dest).unwrap();
-    assert!(lua_meta.file_type().is_file());
+    assert!(fs::symlink_metadata(&lua_dest).unwrap().file_type().is_file());
     assert_eq!(fs::read_to_string(&lua_dest).unwrap(), "return {}\n");
-
-    // -r and -u / --unmanage flags conflict
-    env.cozydot().args(["dotfiles", "-r", "-u"]).assert().failure();
-    env.cozydot().args(["dotfiles", "-r", "--unmanage"]).assert().failure();
 }
 
 // a schema error anywhere in the config means 0 commands reach the host
@@ -191,15 +96,7 @@ fn apply_aborts_prior_to_mutation_on_invalid_config() {
 
     // record any mutation attempt so the test can prove nothing ran
     let mutations = env.root().join("mutations");
-    env.mock(
-        "sudo",
-        &format!(
-            r#"#!/bin/sh
-printf '%s\n' "$*" >> {}
-"#,
-            mutations.display()
-        ),
-    );
+    env.mock("sudo", &format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\n", mutations.display()));
 
     env.write_config(&format!("{MINIMAL_CONFIG}bogus_field: true\n"));
 
@@ -216,22 +113,11 @@ fn apply_respects_platform_target_boundaries() {
 
     let brew_calls = env.root().join("brew-called");
     env.mock("sudo", "#!/bin/sh\nexit 0\n");
-    env.mock(
-        "brew",
-        &format!(
-            r#"#!/bin/sh
-touch {}
-exit 1
-"#,
-            brew_calls.display()
-        ),
-    );
-
-    let config = MINIMAL_CONFIG.replace(
-        "macos:\n    homebrew:\n      formulae: []\n      casks: []",
-        "macos:\n    homebrew:\n      formulae: []\n      casks:\n        - should-never-be-installed-on-linux",
-    );
-    env.write_config(&config);
+    env.mock("brew", &format!("#!/bin/sh\ntouch {}\nexit 1\n", brew_calls.display()));
+    env.write_config(&MINIMAL_CONFIG.replace(
+        "  macos:\n    homebrew: {formulae: [], casks: []}",
+        "  macos:\n    homebrew: {formulae: [], casks: [should-never-be-installed-on-linux]}",
+    ));
 
     env.cozydot().arg("apply").assert().success();
 
@@ -245,15 +131,7 @@ fn apply_enforces_strict_dependency_ordering() {
     let env = TestEnv::new();
     let log = env.root().join("calls.log");
 
-    env.mock(
-        "sudo",
-        &format!(
-            r#"#!/bin/sh
-printf '%s\n' "$*" >> {}
-"#,
-            log.display()
-        ),
-    );
+    env.mock("sudo", &format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\n", log.display()));
     env.mock(
         "curl",
         r#"#!/bin/sh
@@ -268,7 +146,7 @@ done
 exit 1
 "#,
     );
-    // dearmor writes a fake keyring; list-keys must report a public key or validation fails
+    // dearmor writes a fake keyring & list-keys reports a public key so validation passes
     env.mock(
         "gpg",
         r#"#!/bin/sh
@@ -287,18 +165,9 @@ exit 0
 "#,
     );
 
-    let config = MINIMAL_CONFIG.replace(
-        r#"packages:
-  homebrew:
-    formulae: []
-    casks: []
-  linux: {}"#,
-        r#"packages:
-  homebrew:
-    formulae: []
-    casks: []
-  linux:
-    apt:
+    env.write_config(&MINIMAL_CONFIG.replace(
+        "    apt: {install: [], repos: []}",
+        r#"    apt:
       install:
         - hello
       repos:
@@ -312,17 +181,14 @@ exit 0
             - main
           packages:
             - example-package"#,
-    );
-    env.write_config(&config);
+    ));
 
     env.cozydot().env("COZYDOT_LOG", &log).arg("apply").assert().success();
 
     let calls = fs::read_to_string(&log).unwrap();
     let position = |needle: &str| {
-        calls
-            .lines()
-            .position(|line| line.contains(needle))
-            .unwrap_or_else(|| panic!("no call matched {needle:?} in {calls}"))
+        let index = calls.lines().position(|line| line.contains(needle));
+        index.unwrap_or_else(|| panic!("no call matched {needle:?} in {calls}"))
     };
 
     let mut updates = Vec::new();
@@ -333,12 +199,10 @@ exit 0
     }
     assert_eq!(updates.len(), 2, "expected metadata refresh before repos & again after: {calls}");
 
-    // staged writes end in `mv -fT -- <staged> <destination>`; compare destinations directly
+    // staged writes end in `mv -fT -- <staged> <destination>`, so compare destinations
     let destination = |target: &str| {
-        calls
-            .lines()
-            .position(|line| line.starts_with("mv -fT") && line.ends_with(target))
-            .unwrap_or_else(|| panic!("no call moved a file to {target:?} in {calls}"))
+        let index = calls.lines().position(|line| line.starts_with("mv -fT") && line.ends_with(target));
+        index.unwrap_or_else(|| panic!("no call moved a file to {target:?} in {calls}"))
     };
     let key_write = destination("/etc/apt/keyrings/example.gpg");
     let source_write = destination("/etc/apt/sources.list.d/example.sources");
@@ -349,38 +213,61 @@ exit 0
     assert!(updates[1] < position("example-package+"), "repo packages install last: {calls}");
 }
 
+// adding a repo checks its key with the real gpg for a user without ~/.gnupg
+#[test]
+#[cfg(target_os = "linux")]
+fn apply_adds_repo_for_user_without_gnupg_home() {
+    use std::os::unix::fs::PermissionsExt;
+    let env = TestEnv::new();
+    // a throwaway gpg home exports a real public key for the mocked download
+    let keygen = env.root().join("keygen");
+    fs::create_dir_all(&keygen).unwrap();
+    fs::set_permissions(&keygen, fs::Permissions::from_mode(0o700)).unwrap();
+    let gpg = |args: &[&str]| {
+        StdCommand::new("gpg").arg("--homedir").arg(&keygen).arg("--batch").args(args).output().unwrap()
+    };
+    assert!(
+        gpg(&["--passphrase", "", "--quick-gen-key", "test@example.com", "ed25519", "sign", "never"]).status.success()
+    );
+    let key = env.root().join("key.asc");
+    fs::write(&key, gpg(&["--armor", "--export", "test@example.com"]).stdout).unwrap();
+
+    // sudo does nothing so only the user-level key check runs gpg
+    env.mock("sudo", "#!/bin/sh\nexit 0\n");
+    let curl = format!(
+        "#!/bin/sh\nnext=0\nfor arg do\n  [ \"$next\" = 1 ] && cp {} \"$arg\" && exit 0\n  [ \"$arg\" = --output ] && next=1\ndone\nexit 1\n",
+        key.display()
+    );
+    env.mock("curl", &curl);
+    let repo = r#"    apt:
+      repos:
+        - name: example
+          key_url: https://example.com/key.asc
+          key_path: /etc/apt/keyrings/example.asc
+          uris: {default: https://example.com/apt}
+          suite: stable
+          components: [main]"#;
+    env.write_config(&MINIMAL_CONFIG.replace("    apt: {install: [], repos: []}", repo));
+    assert!(!env.home().join(".gnupg").exists());
+
+    env.cozydot().args(["apply", "packages"]).assert().success();
+
+    let mode = fs::metadata(env.home().join(".gnupg")).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o700, "gpg created ~/.gnupg with mode {mode:o}");
+}
+
 // unsupported uname exits before curl ever runs
 #[test]
 fn installer_rejects_unsupported_platforms_before_download() {
     let env = TestEnv::new();
 
     let downloads = env.root().join("downloaded");
-    env.mock(
-        "uname",
-        r#"#!/bin/sh
-case "$1" in
-  -s) echo FreeBSD ;;
-  -m) echo amd64 ;;
-esac
-"#,
-    );
-    env.mock(
-        "curl",
-        &format!(
-            r#"#!/bin/sh
-touch {}
-exit 0
-"#,
-            downloads.display()
-        ),
-    );
+    env.mock("uname", "#!/bin/sh\ncase \"$1\" in -s) echo FreeBSD ;; -m) echo amd64 ;; esac\n");
+    env.mock("curl", &format!("#!/bin/sh\ntouch {}\nexit 0\n", downloads.display()));
 
-    let output = StdCommand::new("sh")
-        .arg(env!("CARGO_MANIFEST_DIR").to_owned() + "/install.sh")
-        .args(["-v", "1"])
-        .env("PATH", env.mocked_path())
-        .output()
-        .unwrap();
+    let mut cmd = StdCommand::new("sh");
+    cmd.arg(concat!(env!("CARGO_MANIFEST_DIR"), "/install.sh")).args(["-v", "1"]).env("PATH", env.mocked_path());
+    let output = cmd.output().unwrap();
 
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -398,15 +285,7 @@ fn installer_checksum_failure_preserves_existing_binary() {
     fs::create_dir_all(installed.parent().unwrap()).unwrap();
     fs::write(&installed, "existing binary\n").unwrap();
 
-    env.mock(
-        "uname",
-        r#"#!/bin/sh
-case "$1" in
-  -s) echo Linux ;;
-  -m) echo x86_64 ;;
-esac
-"#,
-    );
+    env.mock("uname", "#!/bin/sh\ncase \"$1\" in -s) echo Linux ;; -m) echo x86_64 ;; esac\n");
     // serve fake archive & checksum bytes to whichever -o destination the installer picks
     env.mock(
         "curl",
@@ -424,14 +303,10 @@ exit 1
     );
     env.mock("sha256sum", "#!/bin/sh\nexit 1\n");
 
-    let output = StdCommand::new("sh")
-        .arg(env!("CARGO_MANIFEST_DIR").to_owned() + "/install.sh")
-        .args(["-v", "1"])
-        .env("PATH", env.mocked_path())
-        .env("HOME", env.home())
-        .env("TMPDIR", &downloads)
-        .output()
-        .unwrap();
+    let mut cmd = StdCommand::new("sh");
+    cmd.arg(concat!(env!("CARGO_MANIFEST_DIR"), "/install.sh")).args(["-v", "1"]);
+    cmd.env("PATH", env.mocked_path()).env("HOME", env.home()).env("TMPDIR", &downloads);
+    let output = cmd.output().unwrap();
 
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);

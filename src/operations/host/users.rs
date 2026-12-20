@@ -1,21 +1,15 @@
+//! Add the current user to Linux system groups (sudo, docker, libvirt)
+
 use anyhow::{Result, bail};
 
-use super::{require_cli, run, stdout_line};
+use super::{run, stdout_line};
 
-pub(crate) fn ensure_in_sudo_group() -> Result<()> {
-    let username = get_effective_username()?;
-    run("administrative group membership", "sudo", ["usermod", "-aG", "sudo", "--", &username])?;
-    Ok(())
-}
-
-pub(crate) fn ensure_in_group(label: &str, program: &str, group: &str) -> Result<()> {
+pub(crate) fn ensure_in_group(label: &str, group: &str) -> Result<()> {
     let username = get_effective_username()?;
     let groups = run(&format!("{label} group membership query"), "id", ["-nG", "--", &username])?;
     if stdout_line(&groups.stdout, "id -nG")?.split_ascii_whitespace().any(|current| current == group) {
         return Ok(());
     }
-    // verify the product exists before creating its integration group
-    require_cli(label, program)?;
     run(&format!("{label} group creation"), "sudo", ["groupadd", "-f", group])?;
     run(&format!("{label} group membership"), "sudo", ["usermod", "-aG", group, "--", username.as_str()])?;
     Ok(())

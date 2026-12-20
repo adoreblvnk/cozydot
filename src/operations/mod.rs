@@ -1,4 +1,4 @@
-//! Execute host operations.
+//! Execute host operations
 
 pub(crate) mod desktop;
 pub(crate) mod dotfiles;

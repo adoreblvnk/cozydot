@@ -1,37 +1,48 @@
-//! Define & validate cozydot config.
+//! Define & validate cozydot config
 
-use crate::platform::{Arch, DesktopKind, Distro, Family, Platform, PlatformIdentity};
+use crate::platform::{Arch, DesktopKind, Distro, Platform, PlatformIdentity};
 use anyhow::{Context, Result, bail, ensure};
 use regex::Regex;
 use serde::Deserialize;
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{collections::BTreeMap, fs, io, path::Path};
+use yaml_serde::Value;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-pub enum Version {
-    #[serde(rename = "1")]
-    V1,
-}
+/// Bundled default values merged under `config.yaml`
+pub const DEFAULTS: &str = include_str!("../configs/config.yaml");
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
 pub struct Config {
-    pub version: Version,
     pub system: System,
     pub packages: Packages,
     pub tools: Tools,
     pub fonts: Fonts,
     pub dotfiles: Dotfiles,
-    pub integrations: Integrations,
+    pub skills: Vec<String>,
+    pub programs: Programs,
     pub desktop: Option<Desktop>,
-    pub updates: Updates,
 }
 
 impl Config {
-    /// Load & validate config at `path`.
+    /// Load `path` merged over the defaults, falling back to the defaults when `path` is missing
     pub fn load(path: &Path) -> Result<Self> {
-        let text = fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
-        let config: Self = yaml_serde::from_str(&text).with_context(|| format!("parse {}", path.display()))?;
-        config.validate().with_context(|| format!("validate {}", path.display()))?;
+        Self::from_layers(read_user(path)?).with_context(|| format!("validate {}", path.display()))
+    }
+
+    /// Merge `user` over the defaults, then deserialize & validate the result
+    pub fn from_layers(user: Value) -> Result<Self> {
+        Self::from_value(&merged(user)?)
+    }
+
+    pub fn from_value(value: &Value) -> Result<Self> {
+        let config: Self = match serde_path_to_error::deserialize(value) {
+            Ok(config) => config,
+            Err(error) => {
+                let path = error.path().to_string();
+                bail!("{path}: {}", error.into_inner());
+            }
+        };
+        config.validate()?;
         Ok(config)
     }
 
@@ -52,6 +63,11 @@ impl Config {
         // dotfiles
         self.dotfiles.validate()?;
 
+        // programs
+        if let Some(logging) = self.programs.linux.docker.as_ref().and_then(|d| d.logging.as_ref()) {
+            ensure!(!logging.driver.trim().is_empty(), "programs.linux.docker.logging.driver cannot be empty");
+        }
+
         // desktop
         if let Some(linux) = self.desktop.as_ref().and_then(|desktop| desktop.linux.as_ref()) {
             linux.validate()?;
@@ -59,7 +75,7 @@ impl Config {
         Ok(())
     }
 
-    /// Validate config intent that depends on the detected `platform`.
+    /// Validate config intent that depends on the detected `platform`
     pub fn validate_for_platform(&self, platform: &Platform) -> Result<()> {
         let PlatformIdentity::Linux { .. } = platform.identity else { return Ok(()) };
 
@@ -67,27 +83,72 @@ impl Config {
         let linux_desktop = self.desktop.as_ref().and_then(|desktop| desktop.linux.as_ref());
         let has_gnome_intent = theme.is_some() || linux_desktop.is_some_and(LinuxDesktop::has_intent);
         if platform.desktop != DesktopKind::Gnome && has_gnome_intent {
-            bail!(
-                "desktop.theme and desktop.linux.gnome settings require GNOME; detected {:?}",
-                platform.desktop.as_str()
-            );
+            let detected = platform.desktop.as_str();
+            bail!("desktop.theme and desktop.linux.gnome settings require GNOME, detected {detected:?}");
         }
         Ok(())
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// Read `path` if it exists
+pub fn read_user_text(path: &Path) -> Result<Option<String>> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error).with_context(|| format!("read {}", path.display())),
+    }
+}
+
+/// Load `path` as YAML, empty if the file does not exist
+pub fn read_user(path: &Path) -> Result<Value> {
+    let Some(text) = read_user_text(path)? else { return Ok(Value::Null) };
+    yaml_serde::from_str(&text).with_context(|| format!("parse {}", path.display()))
+}
+
+/// Layer `user` over the bundled defaults
+pub fn merged(user: Value) -> Result<Value> {
+    let mut base: Value = yaml_serde::from_str(DEFAULTS).context("parse bundled defaults")?;
+    if !user.is_null() {
+        merge(&mut base, user);
+    }
+    Ok(base)
+}
+
+// layer user config over defaults: maps merge per key, `null` removes the key & any other value replaces it
+fn merge(base: &mut Value, over: Value) {
+    match (base, over) {
+        (Value::Mapping(base), Value::Mapping(over)) => {
+            for (key, value) in over {
+                if value.is_null() {
+                    base.remove(&key);
+                } else if let Some(slot) = base.get_mut(&key) {
+                    merge(slot, value);
+                } else {
+                    base.insert(key, value);
+                }
+            }
+        }
+        (base, over) => *base = over,
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
 pub struct System {
-    pub debian: Option<DebianSystem>,
-    pub ubuntu: Option<UbuntuSystem>,
+    pub linux: LinuxSystem,
     pub macos: MacosSystem,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct LinuxSystem {
+    pub debian: Option<DebianSystem>,
+    pub ubuntu: Option<UbuntuSystem>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
 pub struct DebianSystem {
-    #[serde(default)]
     pub sudo_group: bool,
 }
 
@@ -98,54 +159,55 @@ pub enum Enablement {
     Disabled,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
 pub struct UbuntuSystem {
     pub unattended_upgrades: Option<Enablement>,
     pub snapd: Option<Enablement>,
-    #[serde(default)]
     pub restricted_extras: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
 pub struct MacosSystem {
     pub xcode: Xcode,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
 pub struct Xcode {
-    #[serde(default)]
     pub command_line_tools: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
 pub struct Packages {
-    #[serde(default)]
-    pub homebrew: Homebrew,
+    pub homebrew: SharedHomebrew,
     pub linux: LinuxPackages,
     pub macos: MacosPackages,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// Homebrew packages for every platform & the update policy for all Homebrew packages
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct SharedHomebrew {
+    pub formulae: Vec<String>,
+    pub casks: Vec<String>,
+    pub update: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
 pub struct LinuxPackages {
-    #[serde(default)]
     pub homebrew: Homebrew,
-    pub apt: Option<AptPackages>,
-    #[serde(default)]
-    pub flatpak: Vec<String>,
-    #[serde(default)]
+    pub apt: AptPackages,
+    pub flatpak: Flatpak,
     pub binaries: Vec<BinaryPackage>,
 }
 
 impl LinuxPackages {
     pub fn validate(&self) -> Result<()> {
-        if let Some(apt) = &self.apt {
-            apt.validate()?;
-        }
+        self.apt.validate()?;
         for (index, binary) in self.binaries.iter().enumerate() {
             binary.validate(index)?;
             if self.binaries[..index].iter().any(|earlier| earlier.name == binary.name) {
@@ -156,31 +218,43 @@ impl LinuxPackages {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
 pub struct AptPackages {
-    #[serde(default)]
     pub install: Vec<String>,
-    #[serde(default)]
     pub repos: Vec<AptRepoConfig>,
+    pub update: Option<AptUpgrade>,
 }
 
 impl AptPackages {
     fn validate(&self) -> Result<()> {
         for (index, repo) in self.repos.iter().enumerate() {
             repo.validate(index)?;
+            let prefix = format!("packages.linux.apt.repos[{index}]");
             if self.repos[..index].iter().any(|earlier| earlier.name == repo.name) {
-                bail!("packages.linux.apt.repos[{index}].name: duplicate repo name {:?}", repo.name);
+                bail!("{prefix}.name: duplicate repo name {:?}", repo.name);
             }
             if self.repos[..index].iter().any(|earlier| earlier.key_path == repo.key_path) {
-                bail!(
-                    "packages.linux.apt.repos[{index}].key_path: destination {:?} collides with an earlier repo",
-                    repo.key_path
-                );
+                bail!("{prefix}.key_path: destination {:?} collides with an earlier repo", repo.key_path);
             }
         }
         Ok(())
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AptUpgrade {
+    Upgrade,
+    FullUpgrade,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Flatpak {
+    /// Flathub app IDs such as `org.telegram.desktop`
+    pub apps: Vec<String>,
+    pub update: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Ord, PartialOrd, Deserialize)]
@@ -188,38 +262,16 @@ impl AptPackages {
 pub enum DistroKey {
     Default,
     Ubuntu,
-    LinuxMint,
-    Pop,
     Debian,
 }
 
-impl DistroKey {
-    fn from_distro(distro: Distro) -> Self {
-        match distro {
-            Distro::Ubuntu => Self::Ubuntu,
-            Distro::LinuxMint => Self::LinuxMint,
-            Distro::Pop => Self::Pop,
-            Distro::Debian => Self::Debian,
-        }
-    }
-
-    fn from_family(family: Family) -> Self {
-        match family {
-            Family::Ubuntu => Self::Ubuntu,
-            Family::Debian => Self::Debian,
-        }
-    }
-}
-
-pub fn select_distro_uri(uris: &BTreeMap<DistroKey, String>, identity: PlatformIdentity) -> Option<(DistroKey, &str)> {
-    let PlatformIdentity::Linux { distro, family } = identity else { return None };
-    // prefer the exact distro, then its base family, then the default URI
-    for key in [DistroKey::from_distro(distro), DistroKey::from_family(family), DistroKey::Default] {
-        if let Some(uri) = uris.get(&key) {
-            return Some((key, uri.as_str()));
-        }
-    }
-    None
+pub fn select_distro_uri(uris: &BTreeMap<DistroKey, String>, identity: PlatformIdentity) -> Option<&str> {
+    let PlatformIdentity::Linux { distro } = identity else { return None };
+    let distro_key = match distro {
+        Distro::Ubuntu => DistroKey::Ubuntu,
+        Distro::Debian => DistroKey::Debian,
+    };
+    uris.get(&distro_key).or_else(|| uris.get(&DistroKey::Default)).map(String::as_str)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -258,16 +310,12 @@ impl AptRepoConfig {
         if self.components.is_empty() || self.components.iter().any(String::is_empty) {
             bail!("{path}.components: must contain only non-empty values");
         }
-        if self.arch.as_ref().is_some_and(Vec::is_empty) {
-            bail!("{path}.arch: must not be empty when present");
-        }
+        ensure!(!self.arch.as_ref().is_some_and(Vec::is_empty), "{path}.arch: must not be empty when present");
         let contains_control = |value: &str| value.chars().any(char::is_control);
         let has_control = self.uris.values().any(|value| contains_control(value))
             || contains_control(&self.suite)
             || self.components.iter().any(|value| contains_control(value));
-        if has_control {
-            bail!("{path}: source values must fit on one line and contain no control characters");
-        }
+        ensure!(!has_control, "{path}: source values must fit on 1 line and contain no control characters");
         Ok(())
     }
 }
@@ -277,15 +325,6 @@ impl AptRepoConfig {
 pub enum AptArch {
     Amd64,
     Arm64,
-}
-
-pub fn select_repo_codename(key: DistroKey, platform: &Platform) -> &str {
-    let exact = match platform.identity {
-        PlatformIdentity::Linux { distro, .. } => key == DistroKey::from_distro(distro),
-        PlatformIdentity::Macos => false,
-    };
-    // exact/default mappings track the host codename; family mappings track the base codename
-    if key == DistroKey::Default || exact { &platform.distro_codename } else { &platform.base_codename }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -309,120 +348,104 @@ impl BinaryPackage {
     fn validate(&self, index: usize) -> Result<()> {
         let path = format!("packages.linux.binaries[{index}]");
         validate_definition_name(&self.name, &format!("{path}.name"))?;
-        ensure!(!self.urls.is_empty(), "{path}.urls: must contain at least one canonical architecture URL");
+        ensure!(!self.urls.is_empty(), "{path}.urls: must contain at least 1 canonical architecture URL");
         Ok(())
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
 pub struct MacosPackages {
     pub homebrew: Homebrew,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, default)]
 pub struct Homebrew {
-    #[serde(default)]
     pub formulae: Vec<String>,
-    #[serde(default)]
     pub casks: Vec<String>,
 }
 
-impl Homebrew {
-    pub fn is_empty(&self) -> bool {
-        self.formulae.is_empty() && self.casks.is_empty()
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
 pub struct Tools {
     pub rust: Option<String>,
     pub node: Option<String>,
     pub python: Option<String>,
     pub go: Option<String>,
-    #[serde(default)]
     pub npm: Vec<String>,
+    /// Update every configured tool on `cozydot update`
+    pub update: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
 pub struct Fonts {
-    #[serde(default)]
     pub nerd: Vec<String>,
+    pub update: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
 pub struct Dotfiles {
-    #[serde(default)]
     pub replace: bool,
-    pub packages: DotfilePackages,
-}
-
-impl Dotfiles {
-    fn validate(&self) -> Result<()> {
-        validate_definition_names(&self.packages.all, "dotfiles.packages.all")?;
-        validate_definition_names(&self.packages.linux, "dotfiles.packages.linux")?;
-        validate_definition_names(&self.packages.macos, "dotfiles.packages.macos")
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct DotfilePackages {
     pub all: Vec<String>,
     pub linux: Vec<String>,
     pub macos: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Integrations {
-    /// `skills` CLI sources such as `owner/repo@skill`
-    #[serde(default)]
-    pub skills: Vec<String>,
-    pub linux: LinuxIntegrations,
+impl Dotfiles {
+    fn validate(&self) -> Result<()> {
+        validate_definition_names(&self.all, "dotfiles.all")?;
+        validate_definition_names(&self.linux, "dotfiles.linux")?;
+        validate_definition_names(&self.macos, "dotfiles.macos")
+    }
+
+    /// Shared packages, then packages for `platform`
+    pub fn packages(&self, platform: &Platform) -> Vec<String> {
+        let platform_packages = match platform.identity {
+            PlatformIdentity::Macos => &self.macos,
+            PlatformIdentity::Linux { .. } => &self.linux,
+        };
+        [self.all.as_slice(), platform_packages].concat()
+    }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LinuxIntegrations {
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Programs {
+    pub linux: LinuxPrograms,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct LinuxPrograms {
     pub docker: Option<Docker>,
     pub libvirt: Option<Libvirt>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
 pub struct Docker {
-    #[serde(default)]
     pub group: bool,
     pub logging: Option<DockerLogging>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum DockerLoggingDriver {
-    Local,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DockerLogging {
-    pub driver: DockerLoggingDriver,
+    pub driver: String,
     pub max_size: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
 pub struct Libvirt {
-    #[serde(default)]
     pub group: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
 pub struct Desktop {
     pub theme: Option<Theme>,
     pub linux: Option<LinuxDesktop>,
@@ -446,18 +469,14 @@ impl LinuxDesktop {
     fn validate(&self) -> Result<()> {
         if let Some(terminal) = self.gnome.as_ref().and_then(|gnome| gnome.terminal.as_ref()) {
             let valid = Regex::new(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$")?.is_match(terminal);
-            ensure!(
-                valid,
-                "desktop.linux.gnome.terminal: {terminal:?} must start alphanumeric and contain only alphanumerics or `._+-`"
-            );
+            let rule = "must start alphanumeric and contain only alphanumerics or `._+-`";
+            ensure!(valid, "desktop.linux.gnome.terminal: {terminal:?} {rule}");
         }
         if let Some(timeout) = self.gnome.as_ref().and_then(|g| g.idle.as_ref()).and_then(|i| i.timeout.as_deref()) {
             let duration = humantime::parse_duration(timeout).context("desktop.linux.gnome.idle.timeout")?;
             ensure!(duration.subsec_nanos() == 0, "desktop.linux.gnome.idle.timeout: must resolve to whole seconds");
-            ensure!(
-                u32::try_from(duration.as_secs()).is_ok(),
-                "desktop.linux.gnome.idle.timeout: exceeds uint32 range"
-            );
+            let fits_u32 = u32::try_from(duration.as_secs()).is_ok();
+            ensure!(fits_u32, "desktop.linux.gnome.idle.timeout: exceeds uint32 range");
         }
         Ok(())
     }
@@ -633,55 +652,6 @@ pub struct Trackpad {
     pub tap_to_click: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Updates {
-    #[serde(default)]
-    pub cozydot: bool,
-    pub packages: PackageUpdates,
-    pub tools: ToolUpdates,
-    #[serde(default)]
-    pub fonts: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PackageUpdates {
-    #[serde(default)]
-    pub homebrew: bool,
-    pub linux: LinuxUpdates,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LinuxUpdates {
-    pub apt: Option<AptUpgrade>,
-    #[serde(default)]
-    pub flatpak: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum AptUpgrade {
-    Upgrade,
-    FullUpgrade,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ToolUpdates {
-    #[serde(default)]
-    pub rust: bool,
-    #[serde(default)]
-    pub node: bool,
-    #[serde(default)]
-    pub python: bool,
-    #[serde(default)]
-    pub go: bool,
-    #[serde(default)]
-    pub npm: bool,
-}
-
 fn validate_definition_names(values: &[String], path: &str) -> Result<()> {
     for (index, value) in values.iter().enumerate() {
         validate_definition_name(value, &format!("{path}[{index}]"))?;
@@ -691,6 +661,6 @@ fn validate_definition_names(values: &[String], path: &str) -> Result<()> {
 
 fn validate_definition_name(value: &str, path: &str) -> Result<()> {
     let valid = Regex::new(r"^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$")?.is_match(value);
-    ensure!(valid, "{path}: {value:?} must start/end alphanumeric and contain only alphanumerics or `._-`");
+    ensure!(valid, "{path}: {value:?} must start and end alphanumeric and contain only alphanumerics or `._-`");
     Ok(())
 }

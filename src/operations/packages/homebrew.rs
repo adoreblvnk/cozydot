@@ -1,7 +1,9 @@
+//! Install & update Homebrew formulae & casks
+
 use crate::operations::host::{self, temp_path};
 use anyhow::{Context, Result};
 
-const HOMEBREW_UNAVAILABLE: &str = "Homebrew is unavailable after install; expected brew on PATH, /opt/homebrew/bin/brew or /home/linuxbrew/.linuxbrew/bin/brew";
+const HOMEBREW_UNAVAILABLE: &str = "Homebrew is unavailable after install, expected brew on PATH, /opt/homebrew/bin/brew or /home/linuxbrew/.linuxbrew/bin/brew";
 
 pub(crate) fn is_installed() -> Result<bool> {
     Ok(find_executable()?.is_some())
@@ -12,20 +14,17 @@ pub(crate) fn any_missing(formulae: &[String], casks: &[String]) -> Result<bool>
         return Ok(false);
     }
     let Some(brew) = find_executable()? else { return Ok(true) };
-    let missing_formulae = missing_packages(&brew, "--formula", formulae)?;
-    if !missing_formulae.is_empty() {
+    if !missing_packages(&brew, "--formula", formulae)?.is_empty() {
         return Ok(true);
     }
-    let missing_casks = missing_packages(&brew, "--cask", casks)?;
-    Ok(!missing_casks.is_empty())
+    Ok(!missing_packages(&brew, "--cask", casks)?.is_empty())
 }
 
 pub(crate) fn install() -> Result<()> {
     let script = temp_path("homebrew-install", "")?;
     let path = script.to_str().context("Homebrew installer path is not UTF-8")?;
-    let args = ["--proto", "=https", "--output", path];
     let url = "https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh";
-    host::curl("Homebrew installer download", url, args)?;
+    host::curl("Homebrew installer download", url, ["--proto", "=https", "--output", path])?;
     host::run("Homebrew install", "/bin/bash", [path])?;
     Ok(())
 }
@@ -43,8 +42,7 @@ pub(crate) fn install_packages(formulae: &[String], casks: &[String]) -> Result<
     let missing_casks = missing_packages(&brew, "--cask", casks)?;
     if !missing_casks.is_empty() {
         let mut args = install_args.to_vec();
-        args.push("--cask");
-        args.push("--adopt");
+        args.extend(["--cask", "--adopt"]);
         args.extend(missing_casks);
         host::run("Homebrew cask install", "/usr/bin/env", args)?;
     }

@@ -1,17 +1,17 @@
+//! Idempotently append lines to login profile & shell rc files
+
 use std::{fs, fs::OpenOptions, io::Write, path::Path};
 
 use anyhow::{Context, Result};
 
-use super::home;
+use crate::paths::home;
 
 pub(crate) fn append_profile(snippet: &str) -> Result<()> {
-    let name = if cfg!(target_os = "macos") { ".zprofile" } else { ".profile" };
-    append_once(&home()?.join(name), snippet)
+    append_once(&home()?.join(if cfg!(target_os = "macos") { ".zprofile" } else { ".profile" }), snippet)
 }
 
 pub(crate) fn append_shell_rc(snippet: &str) -> Result<()> {
-    let name = if cfg!(target_os = "macos") { ".zshrc" } else { ".bashrc" };
-    append_once(&home()?.join(name), snippet)
+    append_once(&home()?.join(if cfg!(target_os = "macos") { ".zshrc" } else { ".bashrc" }), snippet)
 }
 
 fn append_once(path: &Path, snippet: &str) -> Result<()> {

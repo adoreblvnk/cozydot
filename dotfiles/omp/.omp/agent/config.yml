@@ -3,12 +3,12 @@
 # notes:
 #   - set modelRoles for your configured providers
 modelRoles:
-  default: null   # primary coding model
-  smol: null      # fast/cheap model for background tasks
-  slow: null      # reasoning model for complex tasks
-  tiny: null      # lightweight model for titles & small tasks
-  web: null       # web search/fetch model (e.g. web/firecrawl)
-  dictation: null # speech-to-text model (e.g. groq/whisper-large-v3-turbo with models.yml & GROQ_API_KEY)
+  default: null # primary coding model
+  smol: null # fast/cheap model for background tasks
+  slow: null # reasoning model for complex tasks
+  tiny: null # lightweight model for titles & small tasks
+  web: null # web search/fetch model (eg web/firecrawl)
+  dictation: null # speech-to-text model (eg groq/whisper-large-v3-turbo)
 setupVersion: 3
 composer:
   predictions: false
@@ -23,16 +23,19 @@ providers:
 defaultThinkingLevel: auto
 model:
   toolCallLoopGuard:
-    exemptTools: [ wait ]
+    exemptTools: [wait]
 retry:
   waitForUsageReset: true
 telemetry:
   otlpExportEnabled: false
 memory:
-  backend: local
+  backend: mnemopi
 autolearn:
   enabled: true
-  minToolCalls: 15
+mnemopi:
+  scoping: per-project-tagged
+  autoRecall: true
+  autoRetain: true
 dev:
   autoqaConsent: denied
 eval:
