@@ -24,7 +24,6 @@ pub struct AptRepo {
 
 impl AptRepo {
     pub fn new(config: &AptRepoConfig, source_uri: String, suite: String, arch: Arch) -> Self {
-        let source_list_path = PathBuf::from(format!("{SOURCES_DIR}/{}.sources", config.name));
         Self {
             key_url: config.key_url.clone(),
             source_uri,
@@ -32,7 +31,7 @@ impl AptRepo {
             suite,
             components: config.components.clone(),
             key_path: PathBuf::from(&config.key_path),
-            source_list_path,
+            source_list_path: PathBuf::from(format!("{SOURCES_DIR}/{}.sources", config.name)),
         }
     }
     pub fn render_source(&self) -> String {
@@ -55,12 +54,10 @@ pub(crate) fn add(repo: &AptRepo) -> Result<()> {
     let binary_keyring = temp_path("repo-key-binary", ".gpg")?;
     let key_path = binary_keyring.to_str().context("binary keyring path is not UTF-8")?;
     // gpg creates a missing ~/.gnupg with 0700 permissions
-    let args = ["--batch", "--yes", "--output", key_path, "--dearmor", downloaded_path];
-    host::run("repo key conversion", "gpg", args)?;
+    host::run("repo key conversion", "gpg", ["--batch", "--yes", "--output", key_path, "--dearmor", downloaded_path])?;
 
     // verify the downloaded file actually contains a GPG public key
-    let no_default = "--no-default-keyring";
-    let args = ["--batch", no_default, "--keyring", key_path, "--with-colons", "--list-keys"];
+    let args = ["--batch", "--no-default-keyring", "--keyring", key_path, "--with-colons", "--list-keys"];
     let key_list = host::run("repo key validation", "gpg", args)?;
     let mut lines = key_list.stdout.split(|byte| *byte == b'\n');
     let public_key = lines.any(|line| line.strip_prefix(b"pub:").is_some_and(|fields| !fields.is_empty()));
@@ -72,10 +69,8 @@ pub(crate) fn add(repo: &AptRepo) -> Result<()> {
     } else {
         fs::read(&binary_keyring).context("read dearmored repo key")?
     };
-    let source = repo.render_source().into_bytes();
-
     privileged_file::write(&repo.key_path, &key, "APT repo key write")?;
-    privileged_file::write(&repo.source_list_path, &source, "APT repo source write")
+    privileged_file::write(&repo.source_list_path, repo.render_source().as_bytes(), "APT repo source write")
 }
 
 pub(crate) mod debian_components {
@@ -106,8 +101,7 @@ pub(crate) mod debian_components {
             );
             privileged_file::write(Path::new(DEB822_SOURCE), content.as_bytes(), "Debian APT deb822 migration")?;
             let notice = b"# Migrated to /etc/apt/sources.list.d/debian.sources by cozydot\n";
-            privileged_file::write(Path::new(LEGACY_SOURCE), notice, "Debian APT legacy source truncate")?;
-            return Ok(());
+            return privileged_file::write(Path::new(LEGACY_SOURCE), notice, "Debian APT legacy source truncate");
         }
 
         let metadata = fs::symlink_metadata(DEB822_SOURCE).with_context(|| format!("stat {DEB822_SOURCE}"))?;
@@ -118,14 +112,11 @@ pub(crate) mod debian_components {
         let mut replacement = String::with_capacity(original.len());
         for line in original.split_inclusive('\n') {
             let body = line.strip_suffix('\n').unwrap_or(line);
-            let Some((name, values)) = body.split_once(':') else {
+            let values = body.split_once(':').filter(|(k, _)| k.eq_ignore_ascii_case("Components")).map(|(_, v)| v);
+            let Some(values) = values else {
                 replacement.push_str(line);
                 continue;
             };
-            if !name.eq_ignore_ascii_case("Components") {
-                replacement.push_str(line);
-                continue;
-            }
             let existing: Vec<&str> = values.split_ascii_whitespace().collect();
             if !existing.contains(&"main") {
                 replacement.push_str(line);
@@ -146,7 +137,6 @@ pub(crate) mod debian_components {
         }
         // catch edits since the 1st read before replacing the file
         ensure!(fs::read_to_string(DEB822_SOURCE)? == original, "Debian APT source changed concurrently before write");
-        privileged_file::write(Path::new(DEB822_SOURCE), replacement.as_bytes(), "Debian APT component write")?;
-        Ok(())
+        privileged_file::write(Path::new(DEB822_SOURCE), replacement.as_bytes(), "Debian APT component write")
     }
 }

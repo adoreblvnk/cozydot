@@ -62,12 +62,9 @@ impl TestEnv {
     /// cozydot command isolated from the host: HOME & XDG dirs inside the sandbox
     pub fn cozydot(&self) -> Command {
         let mut command = Command::cargo_bin("cozydot").unwrap();
-        command
-            .env("HOME", &self.home)
-            .env("XDG_CONFIG_HOME", self.temp.path())
-            .env("XDG_STATE_HOME", self.state_home())
-            .env("XDG_DATA_HOME", self.data_home())
-            .env("XDG_CURRENT_DESKTOP", "");
+        command.env("HOME", &self.home).env("XDG_CONFIG_HOME", self.temp.path());
+        command.env("XDG_STATE_HOME", self.state_home()).env("XDG_DATA_HOME", self.data_home());
+        command.env("XDG_CURRENT_DESKTOP", "");
         if self.bin.exists() {
             command.env("PATH", self.mocked_path());
         }

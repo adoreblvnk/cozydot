@@ -1,10 +1,8 @@
 //! Install direct .deb packages & standalone executables
 
-use crate::{
-    config::{BinaryFormat, BinaryPackage},
-    operations::host::{self, temp_path},
-    paths,
-};
+use crate::config::{BinaryFormat, BinaryPackage};
+use crate::operations::host::{self, temp_path};
+use crate::paths;
 use anyhow::{Context, Result};
 use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
 

@@ -36,11 +36,10 @@ impl Platform {
             bail!("unsupported Debian release {distro_codename:?}, supported releases are trixie & newer");
         }
         // TODO: check minimum supported Ubuntu release version
-        let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
         Ok(Self {
             identity: PlatformIdentity::Linux { distro },
             distro_codename,
-            desktop: DesktopKind::from_environment(&desktop),
+            desktop: DesktopKind::from_environment(&std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default()),
             arch,
         })
     }

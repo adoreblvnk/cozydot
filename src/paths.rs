@@ -34,10 +34,7 @@ pub(crate) fn config_path() -> Result<PathBuf> {
 
 // replace $HOME with ~ for user-facing messages
 pub(crate) fn shorten_home(path: &Path) -> Result<PathBuf> {
-    match path.strip_prefix(home()?) {
-        Ok(relative) => Ok(Path::new("~").join(relative)),
-        Err(_) => Ok(path.to_path_buf()),
-    }
+    Ok(path.strip_prefix(home()?).map_or_else(|_| path.to_path_buf(), |rel| Path::new("~").join(rel)))
 }
 
 fn xdg_home(variable: &str, default: &str) -> Result<PathBuf> {

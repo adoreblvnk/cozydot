@@ -34,8 +34,7 @@ pub(crate) fn install(packages: &[String]) -> Result<()> {
 
 fn is_installed(fnm: &str, package: &str) -> Result<bool> {
     // split at the final @ so scoped names remain intact while versions/tags are ignored
-    let name = package.rsplit_once('@').map_or(package, |(name, _)| name);
-    let name = if name.is_empty() { package } else { name };
+    let name = package.rsplit_once('@').filter(|(name, _)| !name.is_empty()).map_or(package, |(name, _)| name);
     let args = ["exec", "--using=default", "--", "npm", "list", "--global", "--depth=0", "--", name];
     Ok(host::output(fnm, args)?.status.success())
 }

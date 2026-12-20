@@ -91,24 +91,17 @@ pub(crate) fn write_defaults(theme: Option<Theme>, desktop: Option<&MacosDesktop
                 write_bool("-g", "ApplePressAndHoldEnabled", value)?;
             }
         }
-        if let Some(screenshots) = &desktop.screenshots {
-            let location = screenshots.location.as_deref();
-            if let Some(location) = location {
-                let path = if let Some(stripped) = location.strip_prefix("~/") {
-                    paths::home()?.join(stripped)
-                } else {
-                    PathBuf::from(location)
-                };
-                fs::create_dir_all(&path)?;
-                let path_str = path.to_str().context("screenshot location is not valid UTF-8")?;
-                write_string("com.apple.screencapture", "location", path_str)?;
-            }
+        if let Some(location) = desktop.screenshots.as_ref().and_then(|s| s.location.as_deref()) {
+            let path = match location.strip_prefix("~/") {
+                Some(stripped) => paths::home()?.join(stripped),
+                None => PathBuf::from(location),
+            };
+            fs::create_dir_all(&path)?;
+            let path_str = path.to_str().context("screenshot location is not valid UTF-8")?;
+            write_string("com.apple.screencapture", "location", path_str)?;
         }
-        if let Some(trackpad) = &desktop.trackpad {
-            let click = trackpad.tap_to_click;
-            if let Some(value) = click {
-                write_bool("com.apple.AppleMultitouchTrackpad", "Clicking", value)?;
-            }
+        if let Some(value) = desktop.trackpad.as_ref().and_then(|t| t.tap_to_click) {
+            write_bool("com.apple.AppleMultitouchTrackpad", "Clicking", value)?;
         }
     }
     if restart_dock {

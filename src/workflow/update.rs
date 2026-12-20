@@ -24,12 +24,10 @@ pub fn update(config: &Config, platform: &Platform) -> Result<()> {
     crate::paths::home()?;
     // replace this process with the new binary so its built-in dotfiles & update logic run immediately
     if std::env::var_os(SELF_UPDATED).is_none() && self_update()? {
-        let exe = std::env::current_exe()?;
-        let mut command = Command::new(exe);
+        let mut command = Command::new(std::env::current_exe()?);
         command.args(std::env::args_os().skip(1));
         command.env(SELF_UPDATED, "1");
-        let error = command.exec();
-        return Err(error).context("run updated cozydot");
+        return Err(command.exec()).context("run updated cozydot");
     }
     match platform.identity {
         PlatformIdentity::Macos => macos_update(config)?,
@@ -51,8 +49,7 @@ fn linux_update(config: &Config) -> Result<()> {
     let apt_upgrade = config.packages.linux.apt.update;
     let missing_prereqs = apt::any_missing(&apt_prereqs)?;
     let needs_apt = apt_upgrade.is_some() || missing_prereqs;
-    let needs_go = config.tools.update && config.tools.go.is_some();
-    if needs_apt || needs_go {
+    if needs_apt || (config.tools.update && config.tools.go.is_some()) {
         host::validate_sudo("Linux sudo access")?;
     }
     if needs_apt {
@@ -78,8 +75,7 @@ fn linux_update(config: &Config) -> Result<()> {
 }
 
 fn macos_update(config: &Config) -> Result<()> {
-    let needs_go = config.tools.update && config.tools.go.is_some();
-    if config.packages.homebrew.update || needs_go {
+    if config.packages.homebrew.update || (config.tools.update && config.tools.go.is_some()) {
         host::validate_sudo("macOS sudo access")?;
     }
     if config.packages.homebrew.update {

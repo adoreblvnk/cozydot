@@ -2,18 +2,7 @@
 packages:
   homebrew: { casks: [] }
   linux:
-    apt:
-      install:
-        - bash-completion
-        - default-jdk
-        - ffmpeg
-        - imagemagick
-        - openssh-server
-        - pinentry-tty
-        - qemu-system
-        - vim
-        - wl-clipboard
-      repos: []
+    apt: { repos: [] }
     flatpak: { apps: [], update: false }
     binaries:
       - name: git-credential-manager

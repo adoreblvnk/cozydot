@@ -1,6 +1,6 @@
 [package]
 name = "cozydot"
-version = "0.6.0"
+version = "0.5.6"
 edition = "2024"
 description = "Declarative system setup & dotfile manager for Linux & macOS"
 license = "MIT"
@@ -31,6 +31,7 @@ serde_path_to_error = "0.1"
 yamlpatch = "1.33.1"
 yamlpath = "1.33.1"
 sha2 = "0.10"
+inquire = "0.9.5"
 
 [dev-dependencies]
 assert_cmd = "2"

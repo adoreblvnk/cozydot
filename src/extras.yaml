@@ -1,0 +1,68 @@
+# optional extra items offered unchecked in `cozydot config create` (same schema as configs/config.yaml)
+packages:
+  homebrew:
+    formulae:
+      - cmake
+      - dust
+      - gh
+      - opencode
+      - pi-coding-agent
+      - presenterm
+      - shfmt
+      - tlrc
+      - tokei
+    casks:
+      - antigravity-cli
+      - claude-code
+      - codex
+      - localsend
+      - onlyoffice
+      - recordly
+      - shotcut
+  linux:
+    apt:
+      install:
+        - qbittorrent
+        - qemu-system
+        - virt-manager
+      repos:
+        - name: firefox
+          key_url: https://packages.mozilla.org/apt/repo-signing-key.gpg
+          key_path: /etc/apt/keyrings/packages.mozilla.org.asc
+          uris: {default: https://packages.mozilla.org/apt}
+          suite: mozilla
+          components: [main]
+          packages: [firefox]
+        - name: helium
+          key_url: https://raw.githubusercontent.com/imputnet/helium-linux/main/pubkey.asc
+          key_path: /usr/share/keyrings/helium.gpg
+          uris: {default: https://pkg.helium.computer/deb}
+          suite: stable
+          components: [main]
+          packages: [helium-bin]
+        - name: vscode
+          key_url: https://packages.microsoft.com/keys/microsoft.asc
+          key_path: /etc/apt/keyrings/microsoft.gpg
+          uris: {default: https://packages.microsoft.com/repos/code}
+          suite: stable
+          components: [main]
+          packages: [code]
+    flatpak:
+      apps:
+        - com.discordapp.Discord
+        - com.obsproject.Studio
+        - net.sapples.LiveCaptions
+        - org.telegram.desktop
+  macos:
+    homebrew:
+      casks:
+        - discord
+        - firefox
+        - helium-browser
+        - obs
+        - qbittorrent
+        - telegram
+        - utm
+        - visual-studio-code
+tools:
+  npm: ["@slidev/cli", firecrawl-cli]

@@ -10,21 +10,14 @@ use util::{MINIMAL_CONFIG, TestEnv};
 #[test]
 fn cli_accepts_standard_flags() {
     let env = TestEnv::new();
-    let cozydot = || env.cozydot();
+    let help = env.cozydot().arg("--help").assert().success();
+    help.stdout(predicate::str::contains("Usage:")).stdout(predicate::str::contains("update"));
 
-    cozydot()
-        .arg("--help")
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("Usage:"))
-        .stdout(predicate::str::contains("update"));
-
-    cozydot().args(["update", "--help"]).assert().success().stdout(predicate::str::contains("--self"));
-
-    cozydot().arg("--version").assert().success().stdout(predicate::str::contains("cozydot"));
+    env.cozydot().args(["update", "--help"]).assert().success().stdout(predicate::str::contains("--self"));
+    env.cozydot().arg("--version").assert().success().stdout(predicate::str::contains("cozydot"));
 
     // parameterless invocation prints help instead of failing
-    cozydot().assert().success().stdout(predicate::str::contains("Usage:"));
+    env.cozydot().assert().success().stdout(predicate::str::contains("Usage:"));
 }
 
 // no config.yaml runs from the defaults, while a broken config.yaml fails with the key path
@@ -43,7 +36,7 @@ fn config_use_writes_preset_without_overwriting() {
     let env = TestEnv::new();
     let config = env.root().join("cozydot/config.yaml");
 
-    for preset in ["cli", "vm"] {
+    for preset in ["cli", "vm", "none"] {
         env.cozydot().args(["config", "use", preset]).assert().success();
         env.cozydot().env("XDG_CURRENT_DESKTOP", "GNOME").arg("check").assert().success();
         fs::remove_file(&config).unwrap();
@@ -85,16 +78,13 @@ fn unlink_materializes_symlinks_into_standalone_files() {
     // unlink converts symlinks to standalone copies
     env.cozydot().arg("unlink").assert().success();
 
-    let bash_meta = fs::symlink_metadata(&bash_dest).unwrap();
-    assert!(bash_meta.file_type().is_file());
+    assert!(fs::symlink_metadata(&bash_dest).unwrap().file_type().is_file());
     assert_eq!(fs::read_to_string(&bash_dest).unwrap(), "cozydot bashrc\n");
 
-    let wezterm_meta = fs::symlink_metadata(&wezterm_dest).unwrap();
-    assert!(wezterm_meta.file_type().is_dir());
+    assert!(fs::symlink_metadata(&wezterm_dest).unwrap().file_type().is_dir());
 
     let lua_dest = wezterm_dest.join("wezterm.lua");
-    let lua_meta = fs::symlink_metadata(&lua_dest).unwrap();
-    assert!(lua_meta.file_type().is_file());
+    assert!(fs::symlink_metadata(&lua_dest).unwrap().file_type().is_file());
     assert_eq!(fs::read_to_string(&lua_dest).unwrap(), "return {}\n");
 }
 
@@ -106,15 +96,7 @@ fn apply_aborts_prior_to_mutation_on_invalid_config() {
 
     // record any mutation attempt so the test can prove nothing ran
     let mutations = env.root().join("mutations");
-    env.mock(
-        "sudo",
-        &format!(
-            r#"#!/bin/sh
-printf '%s\n' "$*" >> {}
-"#,
-            mutations.display()
-        ),
-    );
+    env.mock("sudo", &format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\n", mutations.display()));
 
     env.write_config(&format!("{MINIMAL_CONFIG}bogus_field: true\n"));
 
@@ -131,22 +113,11 @@ fn apply_respects_platform_target_boundaries() {
 
     let brew_calls = env.root().join("brew-called");
     env.mock("sudo", "#!/bin/sh\nexit 0\n");
-    env.mock(
-        "brew",
-        &format!(
-            r#"#!/bin/sh
-touch {}
-exit 1
-"#,
-            brew_calls.display()
-        ),
-    );
-
-    let config = MINIMAL_CONFIG.replace(
+    env.mock("brew", &format!("#!/bin/sh\ntouch {}\nexit 1\n", brew_calls.display()));
+    env.write_config(&MINIMAL_CONFIG.replace(
         "  macos:\n    homebrew: {formulae: [], casks: []}",
         "  macos:\n    homebrew: {formulae: [], casks: [should-never-be-installed-on-linux]}",
-    );
-    env.write_config(&config);
+    ));
 
     env.cozydot().arg("apply").assert().success();
 
@@ -160,15 +131,7 @@ fn apply_enforces_strict_dependency_ordering() {
     let env = TestEnv::new();
     let log = env.root().join("calls.log");
 
-    env.mock(
-        "sudo",
-        &format!(
-            r#"#!/bin/sh
-printf '%s\n' "$*" >> {}
-"#,
-            log.display()
-        ),
-    );
+    env.mock("sudo", &format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\n", log.display()));
     env.mock(
         "curl",
         r#"#!/bin/sh
@@ -202,7 +165,7 @@ exit 0
 "#,
     );
 
-    let config = MINIMAL_CONFIG.replace(
+    env.write_config(&MINIMAL_CONFIG.replace(
         "    apt: {install: [], repos: []}",
         r#"    apt:
       install:
@@ -218,17 +181,14 @@ exit 0
             - main
           packages:
             - example-package"#,
-    );
-    env.write_config(&config);
+    ));
 
     env.cozydot().env("COZYDOT_LOG", &log).arg("apply").assert().success();
 
     let calls = fs::read_to_string(&log).unwrap();
     let position = |needle: &str| {
-        calls
-            .lines()
-            .position(|line| line.contains(needle))
-            .unwrap_or_else(|| panic!("no call matched {needle:?} in {calls}"))
+        let index = calls.lines().position(|line| line.contains(needle));
+        index.unwrap_or_else(|| panic!("no call matched {needle:?} in {calls}"))
     };
 
     let mut updates = Vec::new();
@@ -241,10 +201,8 @@ exit 0
 
     // staged writes end in `mv -fT -- <staged> <destination>`, so compare destinations
     let destination = |target: &str| {
-        calls
-            .lines()
-            .position(|line| line.starts_with("mv -fT") && line.ends_with(target))
-            .unwrap_or_else(|| panic!("no call moved a file to {target:?} in {calls}"))
+        let index = calls.lines().position(|line| line.starts_with("mv -fT") && line.ends_with(target));
+        index.unwrap_or_else(|| panic!("no call moved a file to {target:?} in {calls}"))
     };
     let key_write = destination("/etc/apt/keyrings/example.gpg");
     let source_write = destination("/etc/apt/sources.list.d/example.sources");
@@ -304,32 +262,12 @@ fn installer_rejects_unsupported_platforms_before_download() {
     let env = TestEnv::new();
 
     let downloads = env.root().join("downloaded");
-    env.mock(
-        "uname",
-        r#"#!/bin/sh
-case "$1" in
-  -s) echo FreeBSD ;;
-  -m) echo amd64 ;;
-esac
-"#,
-    );
-    env.mock(
-        "curl",
-        &format!(
-            r#"#!/bin/sh
-touch {}
-exit 0
-"#,
-            downloads.display()
-        ),
-    );
+    env.mock("uname", "#!/bin/sh\ncase \"$1\" in -s) echo FreeBSD ;; -m) echo amd64 ;; esac\n");
+    env.mock("curl", &format!("#!/bin/sh\ntouch {}\nexit 0\n", downloads.display()));
 
-    let output = StdCommand::new("sh")
-        .arg(env!("CARGO_MANIFEST_DIR").to_owned() + "/install.sh")
-        .args(["-v", "1"])
-        .env("PATH", env.mocked_path())
-        .output()
-        .unwrap();
+    let mut cmd = StdCommand::new("sh");
+    cmd.arg(concat!(env!("CARGO_MANIFEST_DIR"), "/install.sh")).args(["-v", "1"]).env("PATH", env.mocked_path());
+    let output = cmd.output().unwrap();
 
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -347,15 +285,7 @@ fn installer_checksum_failure_preserves_existing_binary() {
     fs::create_dir_all(installed.parent().unwrap()).unwrap();
     fs::write(&installed, "existing binary\n").unwrap();
 
-    env.mock(
-        "uname",
-        r#"#!/bin/sh
-case "$1" in
-  -s) echo Linux ;;
-  -m) echo x86_64 ;;
-esac
-"#,
-    );
+    env.mock("uname", "#!/bin/sh\ncase \"$1\" in -s) echo Linux ;; -m) echo x86_64 ;; esac\n");
     // serve fake archive & checksum bytes to whichever -o destination the installer picks
     env.mock(
         "curl",
@@ -373,14 +303,10 @@ exit 1
     );
     env.mock("sha256sum", "#!/bin/sh\nexit 1\n");
 
-    let output = StdCommand::new("sh")
-        .arg(env!("CARGO_MANIFEST_DIR").to_owned() + "/install.sh")
-        .args(["-v", "1"])
-        .env("PATH", env.mocked_path())
-        .env("HOME", env.home())
-        .env("TMPDIR", &downloads)
-        .output()
-        .unwrap();
+    let mut cmd = StdCommand::new("sh");
+    cmd.arg(concat!(env!("CARGO_MANIFEST_DIR"), "/install.sh")).args(["-v", "1"]);
+    cmd.env("PATH", env.mocked_path()).env("HOME", env.home()).env("TMPDIR", &downloads);
+    let output = cmd.output().unwrap();
 
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);

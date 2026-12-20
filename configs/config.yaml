@@ -1,3 +1,4 @@
+# default workstation setup
 system:
   linux:
     debian: {sudo_group: true}
@@ -13,28 +14,21 @@ packages:
       - bat
       - bottom
       - can1357/tap/omp
-      - cmake
-      - dust
       - eza
       - fastfetch
       - fd
       - fzf
-      - gh
       - jq
       - oxfmt
       - oxlint
       - panache
-      - presenterm
       - resvg
       - sevenzip
-      - shfmt
       - starship
-      - tlrc
-      - tokei
       - yazi
       - yq
       - zoxide
-    casks: [gimp, localsend, obsidian, onlyoffice, recordly, shotcut, zed]
+    casks: [obsidian, zed]
     update: true
   linux:
     apt:
@@ -45,10 +39,7 @@ packages:
         - imagemagick
         - openssh-server
         - pinentry-tty
-        - qbittorrent
-        - qemu-system
         - vim
-        - virt-manager
         - wl-clipboard
       update: upgrade
       repos:
@@ -75,14 +66,6 @@ packages:
             - containerd.io
             - docker-buildx-plugin
             - docker-compose-plugin
-        - name: helium
-          key_url: https://raw.githubusercontent.com/imputnet/helium-linux/main/pubkey.asc
-          key_path: /usr/share/keyrings/helium.gpg
-          uris: {default: https://pkg.helium.computer/deb}
-          suite: stable
-          components: [main]
-          packages:
-            - helium-bin
         - name: librewolf
           key_url: https://repo.librewolf.net/pubkey.gpg
           key_path: /etc/apt/keyrings/librewolf.gpg
@@ -100,11 +83,7 @@ packages:
           components: ["*"]
           packages: [wezterm-nightly]
     flatpak:
-      apps:
-        - com.discordapp.Discord
-        - com.obsproject.Studio
-        - net.sapples.LiveCaptions
-        - org.telegram.desktop
+      apps: []
       update: true
     binaries:
       - name: bitwarden
@@ -128,23 +107,17 @@ packages:
         - zsh-syntax-highlighting
       casks:
         - bitwarden
-        - discord
         - git-credential-manager
-        - helium-browser
         - librewolf
-        - obs
         - orbstack
-        - qbittorrent
         - syntax-highlight
-        - telegram
-        - utm
         - wezterm@nightly
 tools:
   rust: stable
   node: lts
   python: "3"
   go: latest
-  npm: ["@slidev/cli", firecrawl-cli, skills]
+  npm: [skills]
   update: true
 fonts:
   nerd: [GeistMono]

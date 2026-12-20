@@ -1,7 +1,7 @@
 //! Bundled presets & built-in dotfiles embedded in the binary
 
 use crate::{operations::host, paths, style::WARNING};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use clap::ValueEnum;
 use rust_embed::Embed;
 use sha2::{Digest, Sha256};
@@ -21,13 +21,15 @@ pub(crate) struct Dotfiles;
 pub enum Preset {
     Cli,
     Vm,
+    None,
 }
 
 impl Preset {
     pub fn yaml(self) -> &'static str {
         match self {
-            Self::Cli => include_str!("../configs/cli.yaml"),
-            Self::Vm => include_str!("../configs/vm.yaml"),
+            Self::Cli => include_str!("../configs/presets/cli.yaml"),
+            Self::Vm => include_str!("../configs/presets/vm.yaml"),
+            Self::None => include_str!("../configs/presets/none.yaml"),
         }
     }
 }
@@ -36,9 +38,7 @@ impl Preset {
 pub fn use_preset(preset: Preset) -> Result<PathBuf> {
     let root = paths::config_dir()?;
     let path = root.join("config.yaml");
-    if fs::symlink_metadata(&path).is_ok() {
-        bail!("{} already exists, remove it first", path.display());
-    }
+    ensure!(fs::symlink_metadata(&path).is_err(), "{} already exists, remove it first", path.display());
     write_file(&root, Path::new("config.yaml"), preset.yaml().as_bytes(), 0o644)?;
     Ok(path)
 }

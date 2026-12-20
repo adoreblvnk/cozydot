@@ -74,9 +74,7 @@ where
 }
 
 pub(crate) fn has_executable_on_path(name: &str) -> bool {
-    let Some(path) = std::env::var_os("PATH") else {
-        return false;
-    };
+    let Some(path) = std::env::var_os("PATH") else { return false };
     std::env::split_paths(&path).any(|dir| is_executable(&dir.join(name)))
 }
 
@@ -92,10 +90,7 @@ pub(crate) fn is_executable(path: &Path) -> bool {
 
 // managed installers must publish a real executable rather than a symlink
 pub(crate) fn is_regular_executable(path: &Path) -> bool {
-    let Ok(metadata) = fs::symlink_metadata(path) else {
-        return false;
-    };
-    metadata.file_type().is_file() && metadata.permissions().mode() & 0o111 != 0
+    fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
 // convert an executable Path to UTF-8 for host::run / host::output

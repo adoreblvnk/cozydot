@@ -20,8 +20,7 @@ pub fn install(selector: &str) -> Result<()> {
     host::curl("rustup installer download", "https://sh.rustup.rs", curl_args)?;
     // disable installer PATH edits because cozydot appends its own profile snippet
     host::run("rustup install", "sh", [path, "-y", "--no-modify-path", "--default-toolchain", selector])?;
-    let rustup_path = paths::home()?.join(".cargo/bin/rustup");
-    ensure!(is_regular_executable(&rustup_path), "rustup installer did not publish the managed rustup executable");
+    ensure!(is_installed()?, "rustup installer did not publish the managed rustup executable");
     append_profile(CARGO_INIT)
 }
 

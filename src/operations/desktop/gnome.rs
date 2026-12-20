@@ -27,26 +27,21 @@ pub(crate) fn apply_settings(gnome: &Gnome) -> Result<()> {
     if let Some(button_layout) = &gnome.button_layout {
         gsettings_set("org.gnome.desktop.wm.preferences", "button-layout", &format!("'{button_layout}'"))?;
     }
-    if let Some(center_new_windows) = gnome.center_new_windows {
-        let value = if center_new_windows { "true" } else { "false" };
-        gsettings_set("org.gnome.mutter", "center-new-windows", value)?;
+    if let Some(center) = gnome.center_new_windows {
+        gsettings_set("org.gnome.mutter", "center-new-windows", if center { "true" } else { "false" })?;
     }
     if let Some(files) = &gnome.files {
+        let schema = "org.gtk.gtk4.Settings.FileChooser";
         if let Some(hidden) = files.show_hidden_files {
-            let value = if hidden { "true" } else { "false" };
-            gsettings_set("org.gtk.gtk4.Settings.FileChooser", "show-hidden", value)?;
+            gsettings_set(schema, "show-hidden", if hidden { "true" } else { "false" })?;
         }
         if let Some(folders_first) = files.sort_folders_first {
-            let value = if folders_first { "true" } else { "false" };
-            gsettings_set("org.gtk.gtk4.Settings.FileChooser", "sort-directories-first", value)?;
+            gsettings_set(schema, "sort-directories-first", if folders_first { "true" } else { "false" })?;
         }
     }
-    if let Some(idle) = &gnome.idle {
-        let timeout = idle.timeout.as_deref();
-        if let Some(timeout) = timeout {
-            let seconds = humantime::parse_duration(timeout)?.as_secs();
-            gsettings_set("org.gnome.desktop.session", "idle-delay", &format!("uint32 {seconds}"))?;
-        }
+    if let Some(timeout) = gnome.idle.as_ref().and_then(|idle| idle.timeout.as_deref()) {
+        let seconds = humantime::parse_duration(timeout)?.as_secs();
+        gsettings_set("org.gnome.desktop.session", "idle-delay", &format!("uint32 {seconds}"))?;
     }
     if let Some(keyboard) = &gnome.keyboard {
         let schema = "org.gnome.desktop.peripherals.keyboard";
@@ -208,9 +203,7 @@ fn install_or_enable_extension(uuid: &str) -> Result<Outcome> {
             break;
         }
     }
-    let Some(shell_version) = shell_version else {
-        bail!("GNOME Shell version output has no numeric version");
-    };
+    let Some(shell_version) = shell_version else { bail!("GNOME Shell version output has no numeric version") };
 
     #[derive(Deserialize)]
     struct Response {

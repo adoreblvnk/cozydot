@@ -13,14 +13,12 @@ pub(crate) fn set_logging_driver(driver: &str, max_size: Option<&str>) -> Result
     let mut daemon_config: Map<String, Value> = Map::new();
     if host::output("sudo", ["test", "-f", DAEMON_CONFIG])?.status.success() {
         let output = host::run("Docker daemon config read", "sudo", ["cat", DAEMON_CONFIG])?;
-        let context = "Docker daemon config must be a JSON object";
-        daemon_config = serde_json::from_slice(&output.stdout).context(context)?;
+        daemon_config = serde_json::from_slice(&output.stdout).context("Docker daemon config must be a JSON object")?;
     }
     daemon_config.insert("log-driver".into(), Value::String(driver.to_owned()));
     if let Some(max_size) = max_size {
         let log_options = daemon_config.entry("log-opts").or_insert_with(|| Value::Object(Map::new()));
-        let context = "Docker daemon config log-opts must be a JSON object";
-        let log_options = log_options.as_object_mut().context(context)?;
+        let log_options = log_options.as_object_mut().context("Docker daemon config log-opts must be a JSON object")?;
         log_options.insert("max-size".into(), Value::String(max_size.to_owned()));
     }
     let mut bytes = serde_json::to_vec_pretty(&daemon_config).context("serialize Docker daemon configuration")?;

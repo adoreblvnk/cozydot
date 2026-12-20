@@ -100,8 +100,7 @@ pub(super) fn packages(config: &Config, platform: &Platform) -> Result<()> {
     for package in &config.packages.linux.binaries {
         let Some(url) = package.urls.get(&platform.arch) else { continue };
         if !binary::is_installed(package)? {
-            let subject = format!("{} binary package", package.name);
-            run("Installing", &subject, || binary::install(package, url))?;
+            run("Installing", &format!("{} binary package", package.name), || binary::install(package, url))?;
         }
     }
     let mut formulae = config.packages.homebrew.formulae.clone();
@@ -160,8 +159,7 @@ pub(super) fn programs(programs: &LinuxPrograms) -> Result<()> {
         }
         if let Some(logging) = &docker.logging {
             let max_size = logging.max_size.as_deref();
-            let driver = logging.driver.as_str();
-            run("Configuring", "Docker logging driver", || docker::set_logging_driver(driver, max_size))?;
+            run("Configuring", "Docker logging driver", || docker::set_logging_driver(&logging.driver, max_size))?;
         }
     }
     if programs.libvirt.as_ref().is_some_and(|libvirt| libvirt.group) {
@@ -172,12 +170,11 @@ pub(super) fn programs(programs: &LinuxPrograms) -> Result<()> {
 }
 
 pub(super) fn desktop(config: &Config) -> Result<()> {
-    let theme = config.desktop.as_ref().and_then(|desktop| desktop.theme);
-    let desktop = config.desktop.as_ref().and_then(|desktop| desktop.linux.as_ref());
-    if let Some(theme) = theme {
+    if let Some(theme) = config.desktop.as_ref().and_then(|desktop| desktop.theme) {
         run("Setting", "desktop color scheme", || gnome::set_color_scheme(theme))?;
     }
-    let Some(gnome) = desktop.and_then(|desktop| desktop.gnome.as_ref()).filter(|gnome| gnome.has_intent()) else {
+    let linux = config.desktop.as_ref().and_then(|desktop| desktop.linux.as_ref());
+    let Some(gnome) = linux.and_then(|desktop| desktop.gnome.as_ref()).filter(|gnome| gnome.has_intent()) else {
         return Ok(());
     };
     if gnome.button_layout.is_some()

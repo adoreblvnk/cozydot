@@ -7,6 +7,7 @@ use crate::style::ERROR;
 
 mod bundle;
 mod config;
+mod config_create;
 mod config_edit;
 mod operations;
 mod paths;
@@ -54,6 +55,8 @@ enum Command {
 
 #[derive(Debug, Subcommand)]
 enum ConfigCommand {
+    /// Interactively create config.yaml from bundled defaults & presets
+    Create,
     /// Print current config
     Get {
         /// Key (eg packages.linux.apt)
@@ -93,8 +96,7 @@ fn main() {
         anstream::eprintln!("{ERROR}error:{ERROR:#} {error}");
         for cause in error.chain().skip(1) {
             // indent multiline causes so command stderr remains under its cause heading
-            let cause = cause.to_string().replace('\n', "\n  ");
-            eprintln!("\nCaused by:\n  {cause}");
+            eprintln!("\nCaused by:\n  {}", cause.to_string().replace('\n', "\n  "));
         }
         std::process::exit(1);
     }
@@ -124,9 +126,12 @@ fn run() -> Result<()> {
             let host = ActiveHost::load()?;
             workflow::update(&host.config, &host.platform)?;
         }
-        Command::Config(ConfigCommand::Use { preset }) => {
-            println!("Wrote {}", bundle::use_preset(preset)?.display());
+        Command::Config(ConfigCommand::Create) => {
+            if let Some(path) = config_create::create()? {
+                println!("Wrote {}", path.display());
+            }
         }
+        Command::Config(ConfigCommand::Use { preset }) => println!("Wrote {}", bundle::use_preset(preset)?.display()),
         Command::Config(ConfigCommand::Get { key }) => print!("{}", config_edit::get(key.as_deref())?),
         Command::Config(ConfigCommand::Set { key, value }) => {
             config_edit::set(&key, &value)?;

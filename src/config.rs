@@ -26,8 +26,7 @@ pub struct Config {
 impl Config {
     /// Load `path` merged over the defaults, falling back to the defaults when `path` is missing
     pub fn load(path: &Path) -> Result<Self> {
-        let user = read_user(path)?;
-        Self::from_layers(user).with_context(|| format!("validate {}", path.display()))
+        Self::from_layers(read_user(path)?).with_context(|| format!("validate {}", path.display()))
     }
 
     /// Merge `user` over the defaults, then deserialize & validate the result
@@ -65,11 +64,8 @@ impl Config {
         self.dotfiles.validate()?;
 
         // programs
-        if let Some(docker) = &self.programs.linux.docker {
-            let logging = &docker.logging;
-            if let Some(logging) = logging {
-                ensure!(!logging.driver.trim().is_empty(), "programs.linux.docker.logging.driver cannot be empty");
-            }
+        if let Some(logging) = self.programs.linux.docker.as_ref().and_then(|d| d.logging.as_ref()) {
+            ensure!(!logging.driver.trim().is_empty(), "programs.linux.docker.logging.driver cannot be empty");
         }
 
         // desktop
@@ -275,12 +271,7 @@ pub fn select_distro_uri(uris: &BTreeMap<DistroKey, String>, identity: PlatformI
         Distro::Ubuntu => DistroKey::Ubuntu,
         Distro::Debian => DistroKey::Debian,
     };
-    for key in [distro_key, DistroKey::Default] {
-        if let Some(uri) = uris.get(&key) {
-            return Some(uri.as_str());
-        }
-    }
-    None
+    uris.get(&distro_key).or_else(|| uris.get(&DistroKey::Default)).map(String::as_str)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -319,16 +310,12 @@ impl AptRepoConfig {
         if self.components.is_empty() || self.components.iter().any(String::is_empty) {
             bail!("{path}.components: must contain only non-empty values");
         }
-        if self.arch.as_ref().is_some_and(Vec::is_empty) {
-            bail!("{path}.arch: must not be empty when present");
-        }
+        ensure!(!self.arch.as_ref().is_some_and(Vec::is_empty), "{path}.arch: must not be empty when present");
         let contains_control = |value: &str| value.chars().any(char::is_control);
         let has_control = self.uris.values().any(|value| contains_control(value))
             || contains_control(&self.suite)
             || self.components.iter().any(|value| contains_control(value));
-        if has_control {
-            bail!("{path}: source values must fit on 1 line and contain no control characters");
-        }
+        ensure!(!has_control, "{path}: source values must fit on 1 line and contain no control characters");
         Ok(())
     }
 }
@@ -674,7 +661,6 @@ fn validate_definition_names(values: &[String], path: &str) -> Result<()> {
 
 fn validate_definition_name(value: &str, path: &str) -> Result<()> {
     let valid = Regex::new(r"^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$")?.is_match(value);
-    let rule = "must start and end alphanumeric and contain only alphanumerics or `._-`";
-    ensure!(valid, "{path}: {value:?} {rule}");
+    ensure!(valid, "{path}: {value:?} must start and end alphanumeric and contain only alphanumerics or `._-`");
     Ok(())
 }

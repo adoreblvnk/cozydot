@@ -5,7 +5,7 @@ use crate::{
     config::{self, Config},
     paths,
 };
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use std::path::Path;
 use yaml_serde::{Mapping, Value};
 use yamlpatch::{Op, Patch};
@@ -28,9 +28,7 @@ pub(crate) fn get(key: Option<&str>) -> Result<String> {
 /// Set `key` to `value` parsed as YAML, keeping the file's comments & formatting
 pub(crate) fn set(key: &str, value: &str) -> Result<()> {
     let keys: Vec<&str> = key.split('.').collect();
-    if keys.iter().any(|part| part.is_empty()) {
-        bail!("invalid key `{key}`, expected a key such as `dotfiles.replace`");
-    }
+    ensure!(keys.iter().all(|p| !p.is_empty()), "invalid key `{key}`, expected a key such as `dotfiles.replace`");
     let value: Value = yaml_serde::from_str(value).with_context(|| format!("parse value for `{key}`"))?;
     let path = paths::config_path()?;
     let text = config::read_user_text(&path)?;

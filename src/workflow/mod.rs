@@ -35,10 +35,10 @@ pub fn apply(config: &Config, platform: &Platform, stage: Option<Stage>, items: 
         let mut failed: Vec<Stage> = Vec::new();
         let mut skipped: Vec<Stage> = Vec::new();
         for &stage in Stage::value_variants() {
-            if let Some(dependency) = stage.depends_on() {
-                let blocked = failed.contains(&dependency) || skipped.contains(&dependency);
+            if let Some(dep) = stage.depends_on() {
+                let blocked = failed.contains(&dep) || skipped.contains(&dep);
                 if blocked {
-                    anstream::eprintln!("{WARNING}skipped:{WARNING:#} {} needs {}", stage.name(), dependency.name());
+                    anstream::eprintln!("{WARNING}skipped:{WARNING:#} {} needs {}", stage.name(), dep.name());
                     skipped.push(stage);
                     continue;
                 }
@@ -69,8 +69,7 @@ pub fn apply(config: &Config, platform: &Platform, stage: Option<Stage>, items: 
             missing.push(command);
         }
     }
-    let command_needs_sudo = missing.iter().any(|command| command.needs_sudo(macos));
-    if stage.needs_sudo() || command_needs_sudo {
+    if stage.needs_sudo() || missing.iter().any(|command| command.needs_sudo(macos)) {
         host::validate_sudo("sudo access")?;
     }
     install_stage_commands(config, macos, &missing)?;
@@ -161,8 +160,8 @@ fn run_stage(config: &Config, platform: &Platform, stage: Stage, items: &[String
 
 fn apply_tools(tools: &Tools, arch: Arch) -> Result<()> {
     if let Some(selector) = tools.rust.as_deref() {
-        let missing = !rustup::is_installed()?;
-        if missing {
+        let installed = rustup::is_installed()?;
+        if !installed {
             run("Installing", "Rust toolchain", || rustup::install(selector))?;
         }
     }
@@ -183,8 +182,8 @@ fn apply_tools(tools: &Tools, arch: Arch) -> Result<()> {
         }
     }
     if let Some(selector) = tools.go.as_deref() {
-        let missing = !go::is_installed(selector, arch)?;
-        if missing {
+        let installed = go::is_installed(selector, arch)?;
+        if !installed {
             run("Installing", "Go toolchain", || go::install_toolchain(selector, arch))?;
         }
     }
@@ -216,14 +215,7 @@ fn selected_skills(skills: &[String], items: &[String]) -> Result<Vec<String>> {
     }
     let mut selected = Vec::new();
     for item in items {
-        let mut found = None;
-        for entry in skills {
-            let short_name = entry.rsplit_once('@').map(|(_, name)| name);
-            if entry == item || short_name == Some(item.as_str()) {
-                found = Some(entry);
-                break;
-            }
-        }
+        let found = skills.iter().find(|s| *s == item || s.rsplit_once('@').is_some_and(|(_, name)| name == item));
         let Some(entry) = found else {
             bail!("skill {item:?} is not configured, see `cozydot config get skills`");
         };

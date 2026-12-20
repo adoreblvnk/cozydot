@@ -3,13 +3,9 @@
 use anyhow::{Context, Result};
 use std::path::Path;
 
-use crate::{
-    operations::{
-        host::{self, privileged_file},
-        packages::apt,
-    },
-    paths,
-};
+use crate::operations::host::{self, privileged_file};
+use crate::operations::packages::apt;
+use crate::paths;
 
 const NO_SNAP_PIN: &str = "/etc/apt/preferences.d/nosnap.pref";
 
@@ -26,8 +22,7 @@ pub(crate) fn set_enabled(enabled: bool) -> Result<()> {
         let output = std::str::from_utf8(&output.stdout).context("snap list returned non-UTF-8 output")?;
         let mut names = Vec::new();
         for line in output.lines().skip(1) {
-            let name = line.split_ascii_whitespace().next().unwrap_or_default();
-            names.push(name);
+            names.push(line.split_ascii_whitespace().next().unwrap_or_default());
         }
         // sort snaps so snapd, bare & core are last
         names.sort_by_key(|name| matches!(*name, "snapd" | "bare") || name.starts_with("core"));
@@ -43,9 +38,7 @@ pub(crate) fn set_enabled(enabled: bool) -> Result<()> {
     apt::purge(&["snapd".into()])?;
     let snap_home = paths::home()?.join("snap");
     let snap_path = snap_home.to_str().context("user snap directory path is not UTF-8")?;
-    let args = ["rm", "-rf", "--", snap_path, "/snap", "/var/snap", "/var/lib/snapd"];
-    host::run("snap data removal", "sudo", args)?;
+    host::run("snap data removal", "sudo", ["rm", "-rf", "--", snap_path, "/snap", "/var/snap", "/var/lib/snapd"])?;
     let pin = b"Package: snapd\nPin: release a=*\nPin-Priority: -10\n";
-    privileged_file::write(Path::new(NO_SNAP_PIN), pin, "no-snap APT pin write")?;
-    Ok(())
+    privileged_file::write(Path::new(NO_SNAP_PIN), pin, "no-snap APT pin write")
 }

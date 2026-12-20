@@ -6,9 +6,8 @@ use std::path::PathBuf;
 
 /// Link configured dotfile packages / only `items`
 pub fn dotfiles(config: &Config, platform: &Platform, items: &[String]) -> Result<()> {
-    let replace = config.dotfiles.replace;
     for (source_dir, packages) in dotfile_sources(&selected_packages(config, platform, items)?)? {
-        run("Applying", "dotfiles", || dotfiles_ops::apply(&source_dir, &packages, replace))?;
+        run("Applying", "dotfiles", || dotfiles_ops::apply(&source_dir, &packages, config.dotfiles.replace))?;
     }
     Ok(())
 }

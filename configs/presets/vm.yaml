@@ -21,17 +21,6 @@ packages:
     casks: []
   linux:
     apt:
-      install:
-        - bash-completion
-        - default-jdk
-        - ffmpeg
-        - imagemagick
-        - openssh-server
-        - pinentry-tty
-        - qemu-system
-        - vim
-        - virt-manager
-        - wl-clipboard
       repos:
         - name: wezterm
           key_url: https://apt.fury.io/wez/gpg.key
@@ -40,7 +29,6 @@ packages:
           suite: "*"
           components: ["*"]
           packages: [wezterm-nightly]
-    flatpak: { apps: [] }
   macos:
     homebrew: { casks: [bitwarden, git-credential-manager, wezterm@nightly] }
 tools: { npm: [] }

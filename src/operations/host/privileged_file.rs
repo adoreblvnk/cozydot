@@ -22,8 +22,7 @@ pub(crate) fn write(destination: &Path, contents: &[u8], label: &str) -> Result<
     let destination_path = destination.to_str().context("privileged write destination is not UTF-8")?;
 
     // create missing parent directory as root:root 0755 before staging inside it
-    let install_d = ["install", "-d", "-o", "root", "-g", "root", "-m", "0755", "--", parent_path];
-    run(label, "sudo", install_d)?;
+    run(label, "sudo", ["install", "-d", "-o", "root", "-g", "root", "-m", "0755", "--", parent_path])?;
     // stage beside target & rename atomically so partial writes never replace the destination
     let result = stage_and_rename(label, local_path, staged_path, destination_path, parent_path);
     if result.is_err() {
@@ -34,8 +33,7 @@ pub(crate) fn write(destination: &Path, contents: &[u8], label: &str) -> Result<
 }
 
 fn stage_and_rename(label: &str, local: &str, staged: &str, destination: &str, parent: &str) -> Result<()> {
-    let install_file = ["install", "-o", "root", "-g", "root", "-m", "0644", "--", local, staged];
-    run(label, "sudo", install_file)?;
+    run(label, "sudo", ["install", "-o", "root", "-g", "root", "-m", "0644", "--", local, staged])?;
     run(label, "sudo", ["sync", "--", staged])?;
     run(label, "sudo", ["test", "!", "-d", destination])?;
     run(label, "sudo", ["mv", "-fT", "--", staged, destination])?;

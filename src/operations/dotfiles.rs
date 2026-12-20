@@ -14,9 +14,8 @@ pub(crate) fn apply(stow_dir: &Path, packages: &[String], replace: bool) -> Resu
     }
 
     for package in packages {
-        let package_dir = stow_dir.join(package);
         let context = || format!("dotfiles package {package:?} does not exist");
-        let metadata = fs::symlink_metadata(&package_dir).with_context(context)?;
+        let metadata = fs::symlink_metadata(stow_dir.join(package)).with_context(context)?;
         ensure!(metadata.file_type().is_dir(), "dotfiles package {package:?} is not a real directory");
     }
 
@@ -43,13 +42,10 @@ pub(crate) fn apply(stow_dir: &Path, packages: &[String], replace: bool) -> Resu
         conflicts.sort_by(|left, right| left.1.cmp(&right.1));
         conflicts.dedup_by(|left, right| left.1 == right.1);
         if !conflicts.is_empty() {
-            let state_home = crate::paths::state_home()?;
-            let timestamp_context = "dotfiles backup timestamp is before the Unix epoch";
-            let now = std::time::SystemTime::now();
-            let elapsed = now.duration_since(std::time::UNIX_EPOCH).context(timestamp_context)?;
-            let timestamp = elapsed.as_nanos();
-            let backup_dir = state_home.join("cozydot/dotfile-backups");
-            let backup_root = backup_dir.join(format!("{timestamp}-{}", std::process::id()));
+            let context = "dotfiles backup timestamp is before the Unix epoch";
+            let elapsed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).context(context)?;
+            let backup_dir = paths::state_home()?.join("cozydot/dotfile-backups");
+            let backup_root = backup_dir.join(format!("{}-{}", elapsed.as_nanos(), std::process::id()));
             for (package, conflict) in &conflicts {
                 let context = || format!("dotfiles conflict escaped the home directory: {}", conflict.display());
                 let relative = conflict.strip_prefix(&home).with_context(context)?;
@@ -174,8 +170,6 @@ fn replace_links_with_copies(source: &Path, target: &Path, unfolded: bool) -> Re
 }
 
 fn is_symlink_to(target: &Path, source: &Path) -> bool {
-    let Ok(metadata) = fs::symlink_metadata(target) else {
-        return false;
-    };
+    let Ok(metadata) = fs::symlink_metadata(target) else { return false };
     metadata.file_type().is_symlink() && same_file::is_same_file(target, source).unwrap_or(false)
 }

@@ -23,8 +23,7 @@ pub(crate) fn is_installed(selector: &str, arch: Arch) -> Result<bool> {
     if !output.status.success() {
         return Ok(false);
     }
-    let stdout = std::str::from_utf8(&output.stdout).unwrap_or("").trim();
-    Ok(stdout == expected)
+    Ok(std::str::from_utf8(&output.stdout).unwrap_or("").trim() == expected)
 }
 
 pub(crate) fn install_toolchain(selector: &str, arch: Arch) -> Result<()> {

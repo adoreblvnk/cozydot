@@ -19,8 +19,7 @@ fn apply_rejects_unknown_or_misplaced_items() {
     let skill = env.cozydot().args(["apply", "skills", "nope"]).assert().failure();
     skill.stderr(predicate::str::contains("\"nope\"").and(predicate::str::contains("config get skills")));
 
-    let package = env.cozydot().args(["apply", "dotfiles", "nope"]).assert().failure();
-    package.stderr(predicate::str::contains("\"nope\""));
+    env.cozydot().args(["apply", "dotfiles", "nope"]).assert().failure().stderr(predicate::str::contains("\"nope\""));
 }
 
 // apply dotfiles with stow present links without ever asking for sudo
@@ -50,10 +49,8 @@ fn apply_keeps_going_after_failure() {
     env.mock("curl", "#!/bin/sh\nexit 22\n");
     let stow_calls = env.root().join("stow-calls");
     env.mock("stow", &format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\n", stow_calls.display()));
-    let config = MINIMAL_CONFIG
-        .replace("fonts: null", "fonts: {nerd: [GeistMono]}")
-        .replace("dotfiles: {all: [], linux: [], macos: []}", "dotfiles: {all: [bat]}");
-    env.write_config(&config);
+    let with_fonts = MINIMAL_CONFIG.replace("fonts: null", "fonts: {nerd: [GeistMono]}");
+    env.write_config(&with_fonts.replace("dotfiles: {all: [], linux: [], macos: []}", "dotfiles: {all: [bat]}"));
 
     let failed = env.cozydot().arg("apply").assert().failure();
     failed.stderr(predicate::str::contains("fonts stage failed").and(predicate::str::contains("failed: fonts")));
@@ -85,8 +82,7 @@ fn apply_skills_lets_cli_detect_installed_agents() {
     let env = TestEnv::new();
     let npx_calls = env.root().join("npx-calls");
     env.mock("npx", &format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\n", npx_calls.display()));
-    let config = MINIMAL_CONFIG.replace("skills: []", "skills: [pbakaus/impeccable@impeccable]");
-    env.write_config(&config);
+    env.write_config(&MINIMAL_CONFIG.replace("skills: []", "skills: [pbakaus/impeccable@impeccable]"));
 
     env.cozydot().args(["apply", "skills", "impeccable"]).assert().success();
 
