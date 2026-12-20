@@ -34,7 +34,7 @@ impl Preset {
 
 /// Write `preset` as `config.yaml` unless it exists
 pub fn use_preset(preset: Preset) -> Result<PathBuf> {
-    let root = crate::paths::config_dir()?;
+    let root = paths::config_dir()?;
     let path = root.join("config.yaml");
     if fs::symlink_metadata(&path).is_ok() {
         bail!("{} already exists, remove it first", path.display());
@@ -43,10 +43,10 @@ pub fn use_preset(preset: Preset) -> Result<PathBuf> {
     Ok(path)
 }
 
-/// Update dotfiles when the version differs / a package dir is missing
-/// User-edited dotfiles are left as is
+/// Unpack built-in dotfiles into `~/.local/share/cozydot/dotfiles`,
+/// updating unmodified packages on version change & leaving user-edited ones untouched
 pub fn unpack_dotfiles() -> Result<PathBuf> {
-    let root = crate::paths::data_home()?.join("cozydot");
+    let root = paths::data_home()?.join("cozydot");
     let dir = root.join("dotfiles");
     let version = env!("CARGO_PKG_VERSION");
     // embedded files grouped by package
@@ -55,42 +55,55 @@ pub fn unpack_dotfiles() -> Result<PathBuf> {
         let Some((package, _)) = path.split_once('/') else { continue };
         embedded.entry(package.to_owned()).or_default().push(path.into_owned());
     }
+    // skip unpacking when this binary's version already unpacked every built-in package
     let current = fs::read_to_string(root.join("version")).is_ok_and(|text| text.trim() == version);
     if current && embedded.keys().all(|package| dir.join(package).is_dir()) {
         return Ok(dir);
     }
-    let manifest_path = root.join("manifest");
-    let old_manifest = fs::read_to_string(&manifest_path).unwrap_or_default();
-    let old: BTreeMap<&str, &str> =
-        old_manifest.lines().filter_map(|line| line.split_once("  ").map(|(hash, path)| (path, hash))).collect();
+    let old_manifest = fs::read_to_string(root.join("manifest")).unwrap_or_default();
+    let mut old = BTreeMap::new();
+    for line in old_manifest.lines() {
+        if let Some((hash, path)) = line.split_once("  ") {
+            old.insert(path, hash);
+        }
+    }
     let mut manifest = BTreeMap::new();
     let mut stale = Vec::new();
-    let installed = fs::read_dir(&dir).into_iter().flatten().flatten().filter(|entry| entry.path().is_dir());
-    for package in installed.map(|entry| entry.file_name().to_string_lossy().into_owned()) {
-        let on_disk = package_hashes(&dir, &package)?;
-        let recorded: BTreeMap<String, String> = old
-            .iter()
-            .filter(|(path, _)| path.starts_with(&format!("{package}/")))
-            .map(|(path, hash)| ((*path).to_owned(), (*hash).to_owned()))
-            .collect();
-        if on_disk != recorded {
-            let builtin = paths::tilde(&dir.join(&package))?;
-            let user = paths::tilde(&paths::config_dir()?.join("dotfiles"))?;
-            let keep = format!("mv {} {}/", builtin.display(), user.display());
-            let reset = format!("rm -rf {} && cozydot apply dotfiles {package}", builtin.display());
-            let hint = format!("modified, skipped update\n  keep & share it: {keep}\n  reset it: {reset}");
-            anstream::eprintln!("{WARNING}{package}:{WARNING:#} {hint}");
-            manifest.extend(recorded);
-            continue;
+    if let Ok(entries) = fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            if !entry.path().is_dir() {
+                continue;
+            }
+            let package = entry.file_name().to_string_lossy().into_owned();
+            let on_disk = package_hashes(&dir, &package)?;
+            let prefix = format!("{package}/");
+            let mut recorded = BTreeMap::new();
+            for (&path, &hash) in &old {
+                if path.starts_with(&prefix) {
+                    recorded.insert(path.to_owned(), hash.to_owned());
+                }
+            }
+            // leave packages the user edited alone, only refresh ones matching our recorded hashes
+            if on_disk != recorded {
+                let builtin = paths::shorten_home(&dir.join(&package))?;
+                let user = paths::shorten_home(&paths::config_dir()?.join("dotfiles"))?;
+                let keep = format!("mv {} {}/", builtin.display(), user.display());
+                let reset = format!("rm -rf {} && cozydot apply dotfiles {package}", builtin.display());
+                let hint = format!("modified, skipped update\n  keep & share it: {keep}\n  reset it: {reset}");
+                anstream::eprintln!("{WARNING}{package}:{WARNING:#} {hint}");
+                manifest.extend(recorded);
+                continue;
+            }
+            stale.push(package);
         }
-        stale.push(package);
     }
     // stow -D needs the old files, so unlink before removing them
     if !stale.is_empty() && host::has_executable_on_path("stow") {
         crate::operations::dotfiles::unstow(&dir, &stale)?;
     }
     for package in &stale {
-        fs::remove_dir_all(dir.join(package)).with_context(|| format!("remove {}", dir.join(package).display()))?;
+        let path = dir.join(package);
+        fs::remove_dir_all(&path).with_context(|| format!("remove {}", path.display()))?;
     }
     for (package, files) in &embedded {
         if dir.join(package).exists() {
@@ -98,6 +111,7 @@ pub fn unpack_dotfiles() -> Result<PathBuf> {
         }
         for path in files {
             let bytes = Dotfiles::get(path).with_context(|| format!("missing embedded file {path}"))?.data;
+            // mark scripts starting with #! executable, keep ordinary dotfiles 0644
             let mode = if bytes.starts_with(b"#!") { 0o755 } else { 0o644 };
             write_file(&dir, Path::new(path), bytes.as_ref(), mode)?;
             manifest.insert(path.clone(), hex(&bytes));
@@ -109,7 +123,7 @@ pub fn unpack_dotfiles() -> Result<PathBuf> {
     Ok(dir)
 }
 
-// sha256 of every file in `dir/package`, keyed by `package/relative path`
+// hash every unpacked file in `package` so future updates detect local edits before overwriting
 fn package_hashes(dir: &Path, package: &str) -> Result<BTreeMap<String, String>> {
     let mut hashes = BTreeMap::new();
     let mut pending = vec![dir.join(package)];
@@ -121,7 +135,8 @@ fn package_hashes(dir: &Path, package: &str) -> Result<BTreeMap<String, String>>
                 continue;
             }
             let relative = path.strip_prefix(dir)?.to_string_lossy().into_owned();
-            hashes.insert(relative, hex(&fs::read(&path).with_context(|| format!("read {}", path.display()))?));
+            let bytes = fs::read(&path).with_context(|| format!("read {}", path.display()))?;
+            hashes.insert(relative, hex(&bytes));
         }
     }
     Ok(hashes)
@@ -131,7 +146,7 @@ fn hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// Write `bytes` to `root/relative` atomically via a synced temp file & rename
+/// Write `bytes` to `root/relative` with Unix permissions `mode`
 pub(crate) fn write_file(root: &Path, relative: &Path, bytes: &[u8], mode: u32) -> Result<()> {
     // create missing dirs & refuse symlinked ones so writes stay inside `root`
     if fs::symlink_metadata(root).is_ok_and(|meta| meta.file_type().is_symlink()) {

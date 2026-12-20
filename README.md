@@ -103,11 +103,9 @@ rm -rf ~/.config/cozydot ~/.local/share/cozydot
 - `cozydot update [--self]` \
   Updates cozydot, then runs each section's `update` policy: APT (`upgrade` / `full-upgrade`), Flatpak, Homebrew formulae & casks, toolchains, global npm packages, & Nerd Fonts. Built-in dotfiles refresh afterwards. `--self` updates only the binary.
 - `cozydot config get [key]` \
-  Prints the merged config, or 1 dotted key such as `skills`.
+  Prints the current config, or 1 key such as `skills`.
 - `cozydot config set <key> <value>` \
-  Sets 1 dotted key in `config.yaml`, keeping comments & formatting. The value is YAML: `false`, `lts`, `[a, b]` or `null`.
-- `cozydot config create` \
-  Interactively picks a base profile, stages, packages, dotfiles & skills, writing only differences from the defaults into `config.yaml`. Refuses when `config.yaml` exists.
+  Sets 1 key in `config.yaml`, keeping comments & formatting. The value is YAML: `false`, `lts`, `[a, b]` or `null`.
 - `cozydot config use <preset>` \
   Writes a preset as `config.yaml`: `cli` (headless) or `vm` (virtual machines). Refuses when `config.yaml` exists.
 

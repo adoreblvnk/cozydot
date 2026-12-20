@@ -1,4 +1,4 @@
-//! Apply stages, their dependencies, sudo needs & required commands
+//! Apply stages, their dependencies & sudo needs
 
 use clap::ValueEnum;
 
@@ -42,16 +42,5 @@ impl Stage {
     /// Whether the stage writes as root, eg apt, `/usr/local/go` & Docker config
     pub fn needs_sudo(self) -> bool {
         matches!(self, Self::System | Self::Packages | Self::Tools | Self::Programs)
-    }
-
-    /// Commands a single-stage run installs when missing from PATH
-    pub fn commands(self) -> &'static [&'static str] {
-        match self {
-            Self::Dotfiles => &["stow"],
-            Self::Skills => &["npx"],
-            Self::Fonts if cfg!(target_os = "macos") => &["curl"],
-            Self::Fonts => &["curl", "fc-cache"],
-            _ => &[],
-        }
     }
 }

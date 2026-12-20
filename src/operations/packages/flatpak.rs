@@ -1,3 +1,5 @@
+//! Add Flathub & install / update user Flatpak apps
+
 use crate::operations::host;
 use anyhow::Result;
 

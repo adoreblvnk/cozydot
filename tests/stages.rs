@@ -7,7 +7,7 @@ use predicates::prelude::*;
 use std::fs;
 use util::{MINIMAL_CONFIG, TestEnv};
 
-// only dotfiles & skills take items, which must exist in the merged config
+// only dotfiles & skills take items, which must exist in the current config
 #[test]
 fn apply_rejects_unknown_or_misplaced_items() {
     let env = TestEnv::new();

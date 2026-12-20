@@ -1,3 +1,5 @@
+//! Install agent skills through the skills CLI
+
 use anyhow::Result;
 
 use crate::{

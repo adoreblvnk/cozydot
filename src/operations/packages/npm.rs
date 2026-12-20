@@ -1,3 +1,5 @@
+//! Install & update global npm packages through fnm
+
 use anyhow::{Context, Result};
 
 use crate::operations::{host, toolchains::fnm};

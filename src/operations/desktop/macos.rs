@@ -1,5 +1,7 @@
+//! Apply macOS defaults for appearance, Dock, Finder, keyboard & trackpad
+
 use crate::{
-    config::{MacosDesktop, Theme},
+    config::{Dock, Finder, MacosDesktop, Theme},
     operations::host,
     paths,
 };
@@ -29,51 +31,44 @@ pub(crate) fn write_defaults(theme: Option<Theme>, desktop: Option<&MacosDesktop
         if let Some(dock) = &desktop.dock {
             if let Some(value) = dock.autohide {
                 write_bool("com.apple.dock", "autohide", value)?;
-                restart_dock = true;
             }
             if let Some(value) = dock.mru_spaces {
                 write_bool("com.apple.dock", "mru-spaces", value)?;
-                restart_dock = true;
             }
             if let Some(value) = dock.show_recent_applications {
                 write_bool("com.apple.dock", "show-recents", value)?;
-                restart_dock = true;
             }
+            // only restart Dock if at least 1 Dock setting was configured
+            restart_dock = *dock != Dock::default();
         }
         if let Some(finder) = &desktop.finder {
             if let Some(enabled) = finder.ds_store_on_external {
                 write_bool("com.apple.desktopservices", "DSDontWriteNetworkStores", !enabled)?;
                 write_bool("com.apple.desktopservices", "DSDontWriteUSBStores", !enabled)?;
-                restart_finder = true;
             }
             if let Some(scope) = finder.search_scope {
                 write_string("com.apple.finder", "FXDefaultSearchScope", scope.as_str())?;
-                restart_finder = true;
             }
             if let Some(value) = finder.show_filename_extensions {
                 write_bool("-g", "AppleShowAllExtensions", value)?;
-                restart_finder = true;
             }
             if let Some(value) = finder.show_hidden_files {
                 write_bool("com.apple.finder", "AppleShowAllFiles", value)?;
-                restart_finder = true;
             }
             if let Some(value) = finder.show_path_bar {
                 write_bool("com.apple.finder", "ShowPathbar", value)?;
-                restart_finder = true;
             }
             if let Some(value) = finder.show_status_bar {
                 write_bool("com.apple.finder", "ShowStatusBar", value)?;
-                restart_finder = true;
             }
             if let Some(value) = finder.sort_folders_first {
                 write_bool("com.apple.finder", "_FXSortFoldersFirst", value)?;
-                restart_finder = true;
             }
             if let Some(value) = finder.warn_on_extension_change {
                 write_bool("com.apple.finder", "FXEnableExtensionChangeWarning", value)?;
-                restart_finder = true;
             }
+            // only restart Finder if at least 1 Finder setting was configured
+            restart_finder = *finder != Finder::default();
         }
         if let Some(keyboard) = &desktop.keyboard {
             if let Some(value) = keyboard.auto_substitutions {
@@ -96,18 +91,24 @@ pub(crate) fn write_defaults(theme: Option<Theme>, desktop: Option<&MacosDesktop
                 write_bool("-g", "ApplePressAndHoldEnabled", value)?;
             }
         }
-        if let Some(location) = desktop.screenshots.as_ref().and_then(|s| s.location.as_deref()) {
-            let path = if let Some(stripped) = location.strip_prefix("~/") {
-                paths::home()?.join(stripped)
-            } else {
-                PathBuf::from(location)
-            };
-            fs::create_dir_all(&path)?;
-            let path_str = path.to_str().context("screenshot location is not valid UTF-8")?;
-            write_string("com.apple.screencapture", "location", path_str)?;
+        if let Some(screenshots) = &desktop.screenshots {
+            let location = screenshots.location.as_deref();
+            if let Some(location) = location {
+                let path = if let Some(stripped) = location.strip_prefix("~/") {
+                    paths::home()?.join(stripped)
+                } else {
+                    PathBuf::from(location)
+                };
+                fs::create_dir_all(&path)?;
+                let path_str = path.to_str().context("screenshot location is not valid UTF-8")?;
+                write_string("com.apple.screencapture", "location", path_str)?;
+            }
         }
-        if let Some(value) = desktop.trackpad.as_ref().and_then(|trackpad| trackpad.tap_to_click) {
-            write_bool("com.apple.AppleMultitouchTrackpad", "Clicking", value)?;
+        if let Some(trackpad) = &desktop.trackpad {
+            let click = trackpad.tap_to_click;
+            if let Some(value) = click {
+                write_bool("com.apple.AppleMultitouchTrackpad", "Clicking", value)?;
+            }
         }
     }
     if restart_dock {

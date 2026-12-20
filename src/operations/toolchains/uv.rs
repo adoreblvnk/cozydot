@@ -1,5 +1,8 @@
-use crate::operations::host::{
-    self, is_regular_executable, require_regular_executable, shell::append_profile, temp_path,
+//! Install uv & manage Python versions
+
+use crate::{
+    operations::host::{self, is_regular_executable, require_regular_executable, shell::append_profile, temp_path},
+    paths,
 };
 use anyhow::{Context, Result, ensure};
 
@@ -8,14 +11,14 @@ const UV_INIT: &str = r#"if [ -f "$HOME/.local/bin/env" ]; then
 fi"#;
 
 pub fn is_installed() -> Result<bool> {
-    Ok(is_regular_executable(&host::home()?.join(".local/bin/uv")))
+    Ok(is_regular_executable(&paths::home()?.join(".local/bin/uv")))
 }
 
 pub(crate) fn is_python_installed(selector: &str) -> Result<bool> {
     if !is_installed()? {
         return Ok(false);
     }
-    let uv = host::home()?.join(".local/bin/uv");
+    let uv = paths::home()?.join(".local/bin/uv");
     let output = host::output(uv.to_str().unwrap_or("uv"), ["python", "find", "--no-config", "--", selector])?;
     Ok(output.status.success())
 }
@@ -26,14 +29,14 @@ pub fn install() -> Result<()> {
     host::curl("uv installer download", "https://astral.sh/uv/install.sh", ["--output", path])?;
     // disable installer PATH edits because cozydot sources the upstream env snippet itself
     host::run("uv install", "env", ["UV_NO_MODIFY_PATH=1", "sh", path])?;
-    let uv_path = host::home()?.join(".local/bin/uv");
+    let uv_path = paths::home()?.join(".local/bin/uv");
     ensure!(is_regular_executable(&uv_path), "uv installer did not publish executable {}", uv_path.display());
     append_profile(UV_INIT)
 }
 
 pub(crate) fn install_py(selector: &str) -> Result<()> {
     let uv = require_regular_executable(
-        &host::home()?.join(".local/bin/uv"),
+        &paths::home()?.join(".local/bin/uv"),
         "managed tool executable path",
         "uv python install: uv is unavailable after install",
     )?;
@@ -44,7 +47,7 @@ pub(crate) fn install_py(selector: &str) -> Result<()> {
 
 pub(crate) fn upgrade_py() -> Result<()> {
     let uv = require_regular_executable(
-        &host::home()?.join(".local/bin/uv"),
+        &paths::home()?.join(".local/bin/uv"),
         "managed tool executable path",
         "Python version upgrade: uv is unavailable after install",
     )?;

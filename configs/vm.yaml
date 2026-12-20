@@ -1,4 +1,4 @@
-# lightweight profile for virtual machines
+# lightweight preset for virtual machines
 packages:
   homebrew:
     formulae:
@@ -16,7 +16,7 @@ packages:
       - sevenzip
       - shfmt
       - starship
-      - tealdeer
+      - tlrc
       - yq
     casks: []
   linux:
@@ -42,7 +42,7 @@ packages:
           packages: [wezterm-nightly]
     flatpak: { apps: [] }
   macos:
-    homebrew: { casks: [bitwarden, git-credential-manager, wezterm] }
+    homebrew: { casks: [bitwarden, git-credential-manager, wezterm@nightly] }
 tools: { npm: [] }
 dotfiles:
   all: [bat, fastfetch, gnupg, starship, wezterm, zed]

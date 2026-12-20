@@ -1,3 +1,5 @@
+//! Install & update Go toolchains in /usr/local/go
+
 use anyhow::{Context, Result};
 use serde::Deserialize;
 
@@ -15,7 +17,8 @@ pub(crate) fn is_installed(selector: &str, arch: Arch) -> Result<bool> {
     let target_os = if cfg!(target_os = "macos") { "darwin" } else { "linux" };
     let latest = if selector == "latest" { Some(latest_version()?) } else { None };
     let version = latest.as_deref().unwrap_or(selector);
-    let expected = format!("go version go{version} {target_os}/{}", arch.go());
+    // Go GOARCH matches Debian arch names (amd64 / arm64) for 64-bit targets; split if adding 32-bit ARM
+    let expected = format!("go version go{version} {target_os}/{}", arch.debian());
     let output = host::output(go, ["version"])?;
     if !output.status.success() {
         return Ok(false);
@@ -30,7 +33,7 @@ pub(crate) fn install_toolchain(selector: &str, arch: Arch) -> Result<()> {
     let version = latest.as_deref().unwrap_or(selector);
     let archive = temp_path("go", ".tar.gz")?;
     let archive_path = archive.to_str().context("Go archive path is not UTF-8")?;
-    let url = format!("https://go.dev/dl/go{version}.{target_os}-{}.tar.gz", arch.go());
+    let url = format!("https://go.dev/dl/go{version}.{target_os}-{}.tar.gz", arch.debian());
     host::curl("Go archive download", &url, ["--proto", "=https", "--output", archive_path])?;
     // remove whole tree so files missing from new release can't survive replacement
     host::run("Go installation replacement", "sudo", ["rm", "-rf", "/usr/local/go"])?;

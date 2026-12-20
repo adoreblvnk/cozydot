@@ -1,9 +1,11 @@
+//! Resolve XDG & cozydot file paths
+
 use std::{
     env,
     path::{Path, PathBuf},
 };
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 
 pub(crate) fn home() -> Result<PathBuf> {
     env::var_os("HOME").map(PathBuf::from).context("HOME is not set")
@@ -30,17 +32,17 @@ pub(crate) fn config_path() -> Result<PathBuf> {
     Ok(config_dir()?.join("config.yaml"))
 }
 
-/// `path` with `~` in place of $HOME
-pub(crate) fn tilde(path: &Path) -> Result<PathBuf> {
-    Ok(path.strip_prefix(home()?).map_or_else(|_| path.to_path_buf(), |relative| Path::new("~").join(relative)))
+// replace $HOME with ~ for user-facing messages
+pub(crate) fn shorten_home(path: &Path) -> Result<PathBuf> {
+    match path.strip_prefix(home()?) {
+        Ok(relative) => Ok(Path::new("~").join(relative)),
+        Err(_) => Ok(path.to_path_buf()),
+    }
 }
 
 fn xdg_home(variable: &str, default: &str) -> Result<PathBuf> {
-    // empty XDG values fall back to HOME while non-empty values must be absolute
     if let Some(path) = env::var_os(variable).filter(|path| !path.is_empty()) {
-        let path = PathBuf::from(path);
-        ensure!(path.is_absolute(), "{variable} must be an absolute path");
-        return Ok(path);
+        return Ok(PathBuf::from(path));
     }
     Ok(home()?.join(default))
 }

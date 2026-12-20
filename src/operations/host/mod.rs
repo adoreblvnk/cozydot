@@ -1,11 +1,22 @@
-use std::{ffi::OsStr, ffi::OsString, fs, os::unix::fs::PermissionsExt, path::Path, process::Command, process::Output};
+//! Subprocess runners, curl wrapper & executable checks
+
+use std::{
+    ffi::{OsStr, OsString},
+    fs,
+    os::unix::fs::PermissionsExt,
+    path::Path,
+    process::{Command, Output},
+    thread,
+    time::Duration,
+};
 
 use anyhow::{Context, Result, bail, ensure};
+
+use crate::style::STATUS;
 
 pub(crate) mod git_identity;
 pub(crate) mod privileged_file;
 pub(crate) mod shell;
-pub(crate) mod sudo;
 pub(crate) mod users;
 
 pub(crate) fn output<I, S>(program: &str, args: I) -> Result<Output>
@@ -62,8 +73,6 @@ where
     run(label, "curl", curl_args)
 }
 
-pub(crate) use crate::paths::home;
-
 pub(crate) fn has_executable_on_path(name: &str) -> bool {
     let Some(path) = std::env::var_os("PATH") else {
         return false;
@@ -76,7 +85,7 @@ pub(crate) fn temp_path(stem: &str, suffix: &str) -> Result<tempfile::TempPath> 
     Ok(file.into_temp_path())
 }
 
-// PATH executables may be symlinks
+// check whether `path` is runnable, allowing symlinks (used for PATH lookups)
 pub(crate) fn is_executable(path: &Path) -> bool {
     fs::metadata(path).is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
 }
@@ -89,6 +98,7 @@ pub(crate) fn is_regular_executable(path: &Path) -> bool {
     metadata.file_type().is_file() && metadata.permissions().mode() & 0o111 != 0
 }
 
+// convert an executable Path to UTF-8 for host::run / host::output
 pub(crate) fn path_program(path: &Path, description: &str) -> Result<String> {
     path.to_str().map(str::to_owned).with_context(|| format!("{description} is not UTF-8: {}", path.display()))
 }
@@ -111,4 +121,18 @@ pub(crate) fn is_systemd_unit_enabled_or_active(unit: &str) -> Result<bool> {
     let enabled = output("systemctl", ["is-enabled", unit])?.status.success();
     let active = output("systemctl", ["is-active", unit])?.status.success();
     Ok(enabled || active)
+}
+
+// cache sudo credentials up front & refresh them in the background so long runs do not re-prompt
+pub(crate) fn validate_sudo(subject: &str) -> Result<()> {
+    run("sudo access validation", "sudo", ["-v"])?;
+    anstream::eprintln!("{STATUS}✓{STATUS:#} Validating {subject}");
+    thread::spawn(|| {
+        loop {
+            // TODO: measure whether a longer refresh interval (eg 3-5m) works across sudo timeout configs
+            thread::sleep(Duration::from_secs(60));
+            let _ = Command::new("sudo").args(["-n", "-v"]).output();
+        }
+    });
+    Ok(())
 }

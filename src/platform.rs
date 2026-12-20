@@ -1,3 +1,5 @@
+//! Detect host OS, Linux distro, desktop & CPU architecture
+
 use anyhow::{Context, Result, bail, ensure};
 use etc_os_release::OsRelease;
 use serde::Deserialize;
@@ -6,7 +8,6 @@ use serde::Deserialize;
 pub struct Platform {
     pub identity: PlatformIdentity,
     pub distro_codename: String,
-    pub base_codename: String,
     pub desktop: DesktopKind,
     pub arch: Arch,
 }
@@ -18,44 +19,28 @@ impl Platform {
         ensure!(!arch.is_empty(), "uname returned an empty machine architecture");
         let arch = Arch::normalize(arch)?;
         if cfg!(target_os = "macos") {
-            ensure!(
-                arch == Arch::Aarch64,
-                "unsupported macOS architecture {:?}; only Apple Silicon (arm64) is supported",
-                arch.as_str()
-            );
+            if arch != Arch::Aarch64 {
+                bail!("unsupported macOS architecture {:?}, only Apple Silicon (arm64) is supported", arch.as_str());
+            }
             return Ok(Self {
                 identity: PlatformIdentity::Macos,
                 distro_codename: String::new(),
-                base_codename: String::new(),
                 desktop: DesktopKind::None,
                 arch,
             });
         }
         let os = OsRelease::open().context("read os-release")?;
-        Self::from_os_release(&os, &std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default(), arch)
-    }
-
-    fn from_os_release(os: &OsRelease, desktop: &str, arch: Arch) -> Result<Self> {
         let distro = Distro::from_os_release(os.id())?;
-        let family = distro.family();
         let distro_codename = os.version_codename().unwrap_or_default().to_owned();
-        // derivatives use their base distro codename for family repositories
-        let base_codename = match family {
-            Family::Ubuntu => os.get_value("UBUNTU_CODENAME"),
-            Family::Debian => os.get_value("DEBIAN_CODENAME"),
-        };
-        let base_codename = base_codename.unwrap_or(&distro_codename).to_owned();
         if distro == Distro::Debian && !["trixie", "forky"].contains(&distro_codename.as_str()) {
             bail!("unsupported Debian release {distro_codename:?}, supported releases are trixie & newer");
         }
-        if distro_codename.chars().any(char::is_control) || base_codename.chars().any(char::is_control) {
-            bail!("detected distribution codenames must fit on 1 line & contain no control characters");
-        }
+        // TODO: check minimum supported Ubuntu release version
+        let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
         Ok(Self {
-            identity: PlatformIdentity::Linux { distro, family },
+            identity: PlatformIdentity::Linux { distro },
             distro_codename,
-            base_codename,
-            desktop: DesktopKind::from_environment(desktop),
+            desktop: DesktopKind::from_environment(&desktop),
             arch,
         })
     }
@@ -75,25 +60,12 @@ impl Distro {
             _ => bail!("unsupported distro {value:?}, supported distros: Debian, Ubuntu"),
         }
     }
-
-    fn family(self) -> Family {
-        match self {
-            Self::Ubuntu => Family::Ubuntu,
-            Self::Debian => Family::Debian,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Family {
-    Ubuntu,
-    Debian,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlatformIdentity {
     Macos,
-    Linux { distro: Distro, family: Family },
+    Linux { distro: Distro },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -140,13 +112,6 @@ impl Arch {
     }
 
     pub fn debian(self) -> &'static str {
-        match self {
-            Self::X86_64 => "amd64",
-            Self::Aarch64 => "arm64",
-        }
-    }
-
-    pub fn go(self) -> &'static str {
         match self {
             Self::X86_64 => "amd64",
             Self::Aarch64 => "arm64",

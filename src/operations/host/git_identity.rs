@@ -25,7 +25,7 @@ fn check_git() -> Result<()> {
     let local = dir.join("gitconfig.local");
     let email = host::output("git", ["config", "user.email"])?;
     if String::from_utf8_lossy(&email.stdout).trim().is_empty() {
-        let shown = paths::tilde(&local)?;
+        let shown = paths::shorten_home(&local)?;
         let hint = format!("git config --file {} user.email \"you@example.com\"", shown.display());
         anstream::eprintln!("{WARNING}!{WARNING:#} git identity not set: {hint}");
     }

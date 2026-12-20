@@ -1,13 +1,13 @@
 //! Define & validate cozydot config
 
-use crate::platform::{Arch, DesktopKind, Distro, Family, Platform, PlatformIdentity};
+use crate::platform::{Arch, DesktopKind, Distro, Platform, PlatformIdentity};
 use anyhow::{Context, Result, bail, ensure};
 use regex::Regex;
 use serde::Deserialize;
 use std::{collections::BTreeMap, fs, io, path::Path};
 use yaml_serde::Value;
 
-/// Defaults that `config.yaml` merges over
+/// Bundled default values merged under `config.yaml`
 pub const DEFAULTS: &str = include_str!("../configs/config.yaml");
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -18,7 +18,6 @@ pub struct Config {
     pub tools: Tools,
     pub fonts: Fonts,
     pub dotfiles: Dotfiles,
-    /// `skills` CLI sources such as `owner/repo@skill`
     pub skills: Vec<String>,
     pub programs: Programs,
     pub desktop: Option<Desktop>,
@@ -37,10 +36,13 @@ impl Config {
     }
 
     pub fn from_value(value: &Value) -> Result<Self> {
-        let config: Self = serde_path_to_error::deserialize(value).map_err(|error| {
-            let path = error.path().to_string();
-            anyhow::anyhow!("{path}: {}", error.into_inner())
-        })?;
+        let config: Self = match serde_path_to_error::deserialize(value) {
+            Ok(config) => config,
+            Err(error) => {
+                let path = error.path().to_string();
+                bail!("{path}: {}", error.into_inner());
+            }
+        };
         config.validate()?;
         Ok(config)
     }
@@ -52,7 +54,7 @@ impl Config {
         // tools
         if let Some(go) = self.tools.go.as_deref() {
             let is_semver = semver::Version::parse(go).is_ok_and(|v| v.pre.is_empty() && v.build.is_empty());
-            ensure!(go == "latest" || is_semver, "tools.go: expected `latest` / an exact version such as `1.24.6`");
+            ensure!(go == "latest" || is_semver, "tools.go: expected `latest` or an exact version such as `1.24.6`");
         }
         ensure!(self.tools.npm.is_empty() || self.tools.node.is_some(), "tools.npm: requires tools.node");
 
@@ -61,6 +63,14 @@ impl Config {
 
         // dotfiles
         self.dotfiles.validate()?;
+
+        // programs
+        if let Some(docker) = &self.programs.linux.docker {
+            let logging = &docker.logging;
+            if let Some(logging) = logging {
+                ensure!(!logging.driver.trim().is_empty(), "programs.linux.docker.logging.driver cannot be empty");
+            }
+        }
 
         // desktop
         if let Some(linux) = self.desktop.as_ref().and_then(|desktop| desktop.linux.as_ref()) {
@@ -77,16 +87,14 @@ impl Config {
         let linux_desktop = self.desktop.as_ref().and_then(|desktop| desktop.linux.as_ref());
         let has_gnome_intent = theme.is_some() || linux_desktop.is_some_and(LinuxDesktop::has_intent);
         if platform.desktop != DesktopKind::Gnome && has_gnome_intent {
-            bail!(
-                "desktop.theme and desktop.linux.gnome settings require GNOME; detected {:?}",
-                platform.desktop.as_str()
-            );
+            let detected = platform.desktop.as_str();
+            bail!("desktop.theme and desktop.linux.gnome settings require GNOME, detected {detected:?}");
         }
         Ok(())
     }
 }
 
-/// Read `path` as text, `None` when missing
+/// Read `path` if it exists
 pub fn read_user_text(path: &Path) -> Result<Option<String>> {
     match fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
@@ -95,27 +103,22 @@ pub fn read_user_text(path: &Path) -> Result<Option<String>> {
     }
 }
 
-/// Parse `path` as the user config, `null` when missing
+/// Load `path` as YAML, empty if the file does not exist
 pub fn read_user(path: &Path) -> Result<Value> {
     let Some(text) = read_user_text(path)? else { return Ok(Value::Null) };
-    parse_yaml(&text).with_context(|| format!("parse {}", path.display()))
+    yaml_serde::from_str(&text).with_context(|| format!("parse {}", path.display()))
 }
 
-/// Parse YAML text, where empty text is `null`
-pub fn parse_yaml(text: &str) -> Result<Value> {
-    Ok(yaml_serde::from_str(text)?)
-}
-
-/// Merge `user` over the defaults
+/// Layer `user` over the bundled defaults
 pub fn merged(user: Value) -> Result<Value> {
-    let mut base = parse_yaml(DEFAULTS).context("parse bundled defaults")?;
+    let mut base: Value = yaml_serde::from_str(DEFAULTS).context("parse bundled defaults")?;
     if !user.is_null() {
         merge(&mut base, user);
     }
     Ok(base)
 }
 
-// maps merge per key, `null` removes the key & any other value replaces it
+// layer user config over defaults: maps merge per key, `null` removes the key & any other value replaces it
 fn merge(base: &mut Value, over: Value) {
     match (base, over) {
         (Value::Mapping(base), Value::Mapping(over)) => {
@@ -231,14 +234,12 @@ impl AptPackages {
     fn validate(&self) -> Result<()> {
         for (index, repo) in self.repos.iter().enumerate() {
             repo.validate(index)?;
+            let prefix = format!("packages.linux.apt.repos[{index}]");
             if self.repos[..index].iter().any(|earlier| earlier.name == repo.name) {
-                bail!("packages.linux.apt.repos[{index}].name: duplicate repo name {:?}", repo.name);
+                bail!("{prefix}.name: duplicate repo name {:?}", repo.name);
             }
             if self.repos[..index].iter().any(|earlier| earlier.key_path == repo.key_path) {
-                bail!(
-                    "packages.linux.apt.repos[{index}].key_path: destination {:?} collides with an earlier repo",
-                    repo.key_path
-                );
+                bail!("{prefix}.key_path: destination {:?} collides with an earlier repo", repo.key_path);
             }
         }
         Ok(())
@@ -268,28 +269,15 @@ pub enum DistroKey {
     Debian,
 }
 
-impl DistroKey {
-    fn from_distro(distro: Distro) -> Self {
-        match distro {
-            Distro::Ubuntu => Self::Ubuntu,
-            Distro::Debian => Self::Debian,
-        }
-    }
-
-    fn from_family(family: Family) -> Self {
-        match family {
-            Family::Ubuntu => Self::Ubuntu,
-            Family::Debian => Self::Debian,
-        }
-    }
-}
-
-pub fn select_distro_uri(uris: &BTreeMap<DistroKey, String>, identity: PlatformIdentity) -> Option<(DistroKey, &str)> {
-    let PlatformIdentity::Linux { distro, family } = identity else { return None };
-    // prefer the exact distro, then its base family, then the default URI
-    for key in [DistroKey::from_distro(distro), DistroKey::from_family(family), DistroKey::Default] {
+pub fn select_distro_uri(uris: &BTreeMap<DistroKey, String>, identity: PlatformIdentity) -> Option<&str> {
+    let PlatformIdentity::Linux { distro } = identity else { return None };
+    let distro_key = match distro {
+        Distro::Ubuntu => DistroKey::Ubuntu,
+        Distro::Debian => DistroKey::Debian,
+    };
+    for key in [distro_key, DistroKey::Default] {
         if let Some(uri) = uris.get(&key) {
-            return Some((key, uri.as_str()));
+            return Some(uri.as_str());
         }
     }
     None
@@ -321,11 +309,11 @@ impl AptRepoConfig {
         let key_path = Path::new(&self.key_path);
         let parent = key_path.parent().context("APT repo key path has no parent")?;
         if parent != Path::new("/etc/apt/keyrings") && parent != Path::new("/usr/share/keyrings") {
-            bail!("APT repo key path must be a direct child of /etc/apt/keyrings / /usr/share/keyrings");
+            bail!("APT repo key path must be a direct child of /etc/apt/keyrings or /usr/share/keyrings");
         }
         let name = key_path.file_name().and_then(|name| name.to_str()).context("APT repo key path has no filename")?;
         if !Regex::new(r"^[A-Za-z0-9._-]+\.(asc|gpg)$")?.is_match(name) {
-            bail!("APT repo key path must name a safe .asc / .gpg file");
+            bail!("APT repo key path must name a safe .asc or .gpg file");
         }
         ensure!(!self.suite.is_empty(), "{path}.suite: must not be empty");
         if self.components.is_empty() || self.components.iter().any(String::is_empty) {
@@ -339,7 +327,7 @@ impl AptRepoConfig {
             || contains_control(&self.suite)
             || self.components.iter().any(|value| contains_control(value));
         if has_control {
-            bail!("{path}: source values must fit on 1 line & contain no control characters");
+            bail!("{path}: source values must fit on 1 line and contain no control characters");
         }
         Ok(())
     }
@@ -350,15 +338,6 @@ impl AptRepoConfig {
 pub enum AptArch {
     Amd64,
     Arm64,
-}
-
-pub fn select_repo_codename(key: DistroKey, platform: &Platform) -> &str {
-    let exact = match platform.identity {
-        PlatformIdentity::Linux { distro, .. } => key == DistroKey::from_distro(distro),
-        PlatformIdentity::Macos => false,
-    };
-    // family mappings track the base codename while others track the host codename
-    if key == DistroKey::Default || exact { &platform.distro_codename } else { &platform.base_codename }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -382,7 +361,7 @@ impl BinaryPackage {
     fn validate(&self, index: usize) -> Result<()> {
         let path = format!("packages.linux.binaries[{index}]");
         validate_definition_name(&self.name, &format!("{path}.name"))?;
-        ensure!(!self.urls.is_empty(), "{path}.urls: must contain at least one canonical architecture URL");
+        ensure!(!self.urls.is_empty(), "{path}.urls: must contain at least 1 canonical architecture URL");
         Ok(())
     }
 }
@@ -465,16 +444,10 @@ pub struct Docker {
     pub logging: Option<DockerLogging>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum DockerLoggingDriver {
-    Local,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DockerLogging {
-    pub driver: DockerLoggingDriver,
+    pub driver: String,
     pub max_size: Option<String>,
 }
 
@@ -509,18 +482,14 @@ impl LinuxDesktop {
     fn validate(&self) -> Result<()> {
         if let Some(terminal) = self.gnome.as_ref().and_then(|gnome| gnome.terminal.as_ref()) {
             let valid = Regex::new(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$")?.is_match(terminal);
-            ensure!(
-                valid,
-                "desktop.linux.gnome.terminal: {terminal:?} must start alphanumeric and contain only alphanumerics or `._+-`"
-            );
+            let rule = "must start alphanumeric and contain only alphanumerics or `._+-`";
+            ensure!(valid, "desktop.linux.gnome.terminal: {terminal:?} {rule}");
         }
         if let Some(timeout) = self.gnome.as_ref().and_then(|g| g.idle.as_ref()).and_then(|i| i.timeout.as_deref()) {
             let duration = humantime::parse_duration(timeout).context("desktop.linux.gnome.idle.timeout")?;
             ensure!(duration.subsec_nanos() == 0, "desktop.linux.gnome.idle.timeout: must resolve to whole seconds");
-            ensure!(
-                u32::try_from(duration.as_secs()).is_ok(),
-                "desktop.linux.gnome.idle.timeout: exceeds uint32 range"
-            );
+            let fits_u32 = u32::try_from(duration.as_secs()).is_ok();
+            ensure!(fits_u32, "desktop.linux.gnome.idle.timeout: exceeds uint32 range");
         }
         Ok(())
     }
@@ -705,6 +674,7 @@ fn validate_definition_names(values: &[String], path: &str) -> Result<()> {
 
 fn validate_definition_name(value: &str, path: &str) -> Result<()> {
     let valid = Regex::new(r"^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$")?.is_match(value);
-    ensure!(valid, "{path}: {value:?} must start/end alphanumeric & contain only alphanumerics / `._-`");
+    let rule = "must start and end alphanumeric and contain only alphanumerics or `._-`";
+    ensure!(valid, "{path}: {value:?} {rule}");
     Ok(())
 }

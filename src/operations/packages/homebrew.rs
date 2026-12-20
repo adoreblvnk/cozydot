@@ -1,7 +1,9 @@
+//! Install & update Homebrew formulae & casks
+
 use crate::operations::host::{self, temp_path};
 use anyhow::{Context, Result};
 
-const HOMEBREW_UNAVAILABLE: &str = "Homebrew is unavailable after install; expected brew on PATH, /opt/homebrew/bin/brew or /home/linuxbrew/.linuxbrew/bin/brew";
+const HOMEBREW_UNAVAILABLE: &str = "Homebrew is unavailable after install, expected brew on PATH, /opt/homebrew/bin/brew or /home/linuxbrew/.linuxbrew/bin/brew";
 
 pub(crate) fn is_installed() -> Result<bool> {
     Ok(find_executable()?.is_some())
