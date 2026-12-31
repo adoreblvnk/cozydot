@@ -80,14 +80,14 @@ fn apply_skips_dependents_of_failed_stage() {
 #[test]
 fn apply_skills_lets_cli_detect_installed_agents() {
     let env = TestEnv::new();
-    let npx_calls = env.root().join("npx-calls");
-    env.mock("npx", &format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\n", npx_calls.display()));
+    let bunx_calls = env.root().join("bunx-calls");
+    env.mock("bunx", &format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\n", bunx_calls.display()));
     env.write_config(&MINIMAL_CONFIG.replace("skills: []", "skills: [pbakaus/impeccable@impeccable]"));
 
     env.cozydot().args(["apply", "skills", "impeccable"]).assert().success();
 
-    let call = fs::read_to_string(npx_calls).unwrap();
-    assert!(call.contains("skills add pbakaus/impeccable@impeccable"), "unexpected npx call: {call}");
+    let call = fs::read_to_string(bunx_calls).unwrap();
+    assert!(call.contains("--bun skills add pbakaus/impeccable@impeccable"), "unexpected bunx call: {call}");
     assert!(!call.contains("--agent") && !call.contains("universal"), "skills call pinned universal agent: {call}");
 }
 

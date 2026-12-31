@@ -50,14 +50,6 @@ pub(crate) fn install_packages(formulae: &[String], casks: &[String]) -> Result<
     Ok(())
 }
 
-pub(crate) fn executable_path(formula: &str, executable: &str) -> Result<String> {
-    let brew = find_executable()?.context(HOMEBREW_UNAVAILABLE)?;
-    let output = host::run("Homebrew formula prefix", &brew, ["--prefix", formula])?;
-    let prefix = host::stdout_line(&output.stdout, "Homebrew formula prefix")?;
-    let path = std::path::Path::new(prefix).join("bin").join(executable);
-    host::path_program(&path, "Homebrew executable path")
-}
-
 pub(crate) fn update_and_upgrade(formulae: bool, casks: bool) -> Result<()> {
     let brew = find_executable()?.context(HOMEBREW_UNAVAILABLE)?;
     host::run("Homebrew update", &brew, ["update"])?;

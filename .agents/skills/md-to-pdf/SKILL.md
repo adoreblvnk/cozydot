@@ -14,7 +14,7 @@ Converts Markdown notes into publication-ready PDFs matching Google Docs default
 ## Command
 
 ```bash
-npx md-to-pdf --config-file ~/.agents/skills/md-to-pdf/references/config.js input.md
+bunx --bun md-to-pdf --config-file ~/.agents/skills/md-to-pdf/references/config.js input.md
 ```
 
 *(For US Letter format instead of default A4, pass `--pdf-options '{"format":"Letter"}'`).*

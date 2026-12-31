@@ -110,7 +110,7 @@ packages:
         - wezterm@nightly
 tools:
   rust: stable
-  node: lts
+  bun: latest
   python: "3"
   go: latest
   npm: [skills]
