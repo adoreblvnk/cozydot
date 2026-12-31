@@ -8,6 +8,9 @@ mod update;
 pub use dotfiles::{dotfiles, unlink};
 pub use update::update;
 
+use anyhow::{Result, bail, ensure};
+use clap::ValueEnum;
+
 use crate::{
     config::{Config, Tools},
     operations::{
@@ -22,8 +25,6 @@ use crate::{
     stage::Stage,
     style::{ERROR, WARNING},
 };
-use anyhow::{Result, bail, ensure};
-use clap::ValueEnum;
 
 /// Run every stage / only `stage` with `items`
 /// A failed stage skips the stages that depend on it
@@ -35,27 +36,26 @@ pub fn apply(config: &Config, platform: &Platform, stage: Option<Stage>, items: 
         let mut failed: Vec<Stage> = Vec::new();
         let mut skipped: Vec<Stage> = Vec::new();
         for &stage in Stage::value_variants() {
-            if let Some(dep) = stage.depends_on() {
-                let blocked = failed.contains(&dep) || skipped.contains(&dep);
-                if blocked {
-                    anstream::eprintln!("{WARNING}skipped:{WARNING:#} {} needs {}", stage.name(), dep.name());
-                    skipped.push(stage);
-                    continue;
-                }
+            if let Some(dep) = stage.depends_on()
+                && (failed.contains(&dep) || skipped.contains(&dep))
+            {
+                anstream::eprintln!("{WARNING}skipped:{WARNING:#} {} needs {}", stage.as_str(), dep.as_str());
+                skipped.push(stage);
+                continue;
             }
             if let Err(error) = run_stage(config, platform, stage, &[]) {
-                anstream::eprintln!("{ERROR}error:{ERROR:#} {} stage failed: {error:#}", stage.name());
+                anstream::eprintln!("{ERROR}error:{ERROR:#} {} stage failed: {error:#}", stage.as_str());
                 failed.push(stage);
             }
         }
         git_identity::check()?;
-        let names = |stages: &[Stage]| stages.iter().map(|stage| stage.name()).collect::<Vec<_>>().join(", ");
+        let names = |stages: &[Stage]| stages.iter().map(|stage| stage.as_str()).collect::<Vec<_>>().join(", ");
         let skipped = if skipped.is_empty() { "none".to_owned() } else { names(&skipped) };
         ensure!(failed.is_empty(), "failed: {}, skipped: {skipped}", names(&failed));
         return Ok(());
     };
     let allows_items = items.is_empty() || matches!(stage, Stage::Dotfiles | Stage::Skills);
-    ensure!(allows_items, "`{}` takes no items, only `dotfiles` & `skills` do", stage.name());
+    ensure!(allows_items, "`{}` takes no items, only `dotfiles` & `skills` do", stage.as_str());
     // validate items before installing prerequisites for the stage
     match stage {
         Stage::Dotfiles => _ = dotfiles::selected_packages(config, platform, items)?,
@@ -79,29 +79,29 @@ pub fn apply(config: &Config, platform: &Platform, stage: Option<Stage>, items: 
 // commands a single-stage run installs when missing from PATH
 #[derive(Clone, Copy)]
 enum StageCommand {
-    Stow,
-    Npx,
     Curl,
     FcCache,
+    Stow,
+    Npx,
 }
 
 impl StageCommand {
     fn for_stage(stage: Stage, macos: bool) -> &'static [Self] {
         match stage {
-            Stage::Dotfiles => &[Self::Stow],
-            Stage::Skills => &[Self::Npx],
             Stage::Fonts if macos => &[Self::Curl],
             Stage::Fonts => &[Self::Curl, Self::FcCache],
+            Stage::Dotfiles => &[Self::Stow],
+            Stage::Skills => &[Self::Npx],
             _ => &[],
         }
     }
 
     fn executable(self) -> &'static str {
         match self {
-            Self::Stow => "stow",
-            Self::Npx => "npx",
             Self::Curl => "curl",
             Self::FcCache => "fc-cache",
+            Self::Stow => "stow",
+            Self::Npx => "npx",
         }
     }
 
@@ -116,6 +116,12 @@ fn install_stage_commands(config: &Config, macos: bool, missing: &[StageCommand]
     let mut apt_packages = Vec::new();
     for &command in missing {
         match command {
+            StageCommand::Curl => apt_packages.push("curl".to_owned()),
+            StageCommand::FcCache => apt_packages.push("fontconfig".to_owned()),
+            StageCommand::Stow if macos => {
+                run("Installing", "stow", || homebrew::install_packages(&["stow".into()], &[]))?;
+            }
+            StageCommand::Stow => apt_packages.push("stow".to_owned()),
             StageCommand::Npx => {
                 if !fnm::is_installed()? {
                     run("Installing", "fnm", fnm::install)?;
@@ -125,12 +131,6 @@ fn install_stage_commands(config: &Config, macos: bool, missing: &[StageCommand]
                     run("Installing", "Node.js", || fnm::install_version(selector))?;
                 }
             }
-            StageCommand::Stow if macos => {
-                run("Installing", "stow", || homebrew::install_packages(&["stow".into()], &[]))?;
-            }
-            StageCommand::Stow => apt_packages.push("stow".to_owned()),
-            StageCommand::Curl => apt_packages.push("curl".to_owned()),
-            StageCommand::FcCache => apt_packages.push("fontconfig".to_owned()),
         }
     }
     if !apt_packages.is_empty() {
@@ -150,20 +150,19 @@ fn run_stage(config: &Config, platform: &Platform, stage: Stage, items: &[String
         Stage::Tools => apply_tools(&config.tools, platform.arch),
         Stage::Fonts => apply_fonts(&config.fonts.nerd),
         Stage::Dotfiles => dotfiles(config, platform, items),
-        Stage::Skills => apply_skills(&selected_skills(&config.skills, items)?),
         Stage::Programs if macos => Ok(()),
         Stage::Programs => linux::programs(&config.programs.linux),
         Stage::Desktop if macos => macos::desktop(config),
         Stage::Desktop => linux::desktop(config),
+        Stage::Skills => apply_skills(&selected_skills(&config.skills, items)?),
     }
 }
 
 fn apply_tools(tools: &Tools, arch: Arch) -> Result<()> {
-    if let Some(selector) = tools.rust.as_deref() {
-        let installed = rustup::is_installed()?;
-        if !installed {
-            run("Installing", "Rust toolchain", || rustup::install(selector))?;
-        }
+    if let Some(selector) = tools.rust.as_deref()
+        && !rustup::is_installed()?
+    {
+        run("Installing", "Rust toolchain", || rustup::install(selector))?;
     }
     if let Some(selector) = tools.node.as_deref() {
         if !fnm::is_installed()? {
@@ -178,14 +177,13 @@ fn apply_tools(tools: &Tools, arch: Arch) -> Result<()> {
             run("Installing", "uv", uv::install)?;
         }
         if !uv::is_python_installed(selector)? {
-            run("Installing", "Python", || uv::install_py(selector))?;
+            run("Installing", "Python", || uv::install_python(selector))?;
         }
     }
-    if let Some(selector) = tools.go.as_deref() {
-        let installed = go::is_installed(selector, arch)?;
-        if !installed {
-            run("Installing", "Go toolchain", || go::install_toolchain(selector, arch))?;
-        }
+    if let Some(selector) = tools.go.as_deref()
+        && !go::is_installed(selector, arch)?
+    {
+        run("Installing", "Go toolchain", || go::install(selector, arch))?;
     }
     if npm::any_missing(&tools.npm)? {
         run("Installing", "npm packages", || npm::install(&tools.npm))?;

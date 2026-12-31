@@ -80,8 +80,16 @@ fn none_preset_clears_all_defaults() {
 }
 
 #[test]
-fn extras_yaml_validates_as_config() {
+fn full_preset_validates_without_firefox() {
     let env = TestEnv::new();
-    env.write_config(&fs::read_to_string("src/extras.yaml").unwrap());
+    env.cozydot().args(["config", "use", "full"]).assert().success();
     env.cozydot().env("XDG_CURRENT_DESKTOP", "GNOME").arg("check").assert().success();
+    let linux_repos = env.cozydot().args(["config", "get", "packages.linux.apt.repos"]).assert().success();
+    linux_repos
+        .stdout(predicate::str::contains("librewolf:"))
+        .stdout(predicate::str::contains("helium:"))
+        .stdout(predicate::str::contains("vscode:"))
+        .stdout(predicate::str::contains("firefox:").not());
+    let macos_casks = env.cozydot().args(["config", "get", "packages.macos.homebrew.casks"]).assert().success();
+    macos_casks.stdout(predicate::str::contains("firefox").not());
 }

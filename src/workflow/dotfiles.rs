@@ -1,8 +1,10 @@
 //! Dotfile linking, unlinking & source-directory resolution
 
-use crate::{config::Config, operations::dotfiles as dotfiles_ops, paths, platform::Platform, spinner::run};
-use anyhow::{Result, ensure};
 use std::path::PathBuf;
+
+use anyhow::{Result, ensure};
+
+use crate::{config::Config, operations::dotfiles as dotfiles_ops, paths, platform::Platform, spinner::run};
 
 /// Link configured dotfile packages / only `items`
 pub fn dotfiles(config: &Config, platform: &Platform, items: &[String]) -> Result<()> {

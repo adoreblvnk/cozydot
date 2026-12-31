@@ -1,12 +1,12 @@
 //! Install direct .deb packages & standalone executables
 
+use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
+
+use anyhow::{Context, Result};
+
 use crate::config::{BinaryFormat, BinaryPackage};
 use crate::operations::host::{self, temp_path};
 use crate::paths;
-use anyhow::{Context, Result};
-use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
-
-pub(crate) mod appimage;
 
 pub(crate) fn is_installed(package: &BinaryPackage) -> Result<bool> {
     Ok(match package.format {

@@ -1,7 +1,8 @@
 //! Install & update Homebrew formulae & casks
 
-use crate::operations::host::{self, temp_path};
 use anyhow::{Context, Result};
+
+use crate::operations::host::{self, temp_path};
 
 const HOMEBREW_UNAVAILABLE: &str = "Homebrew is unavailable after install, expected brew on PATH, /opt/homebrew/bin/brew or /home/linuxbrew/.linuxbrew/bin/brew";
 
@@ -49,23 +50,6 @@ pub(crate) fn install_packages(formulae: &[String], casks: &[String]) -> Result<
     Ok(())
 }
 
-fn missing_packages<'a>(brew: &str, flag: &str, packages: &'a [String]) -> Result<Vec<&'a str>> {
-    if packages.is_empty() {
-        return Ok(Vec::new());
-    }
-    let output = host::run("Homebrew installed package query", brew, ["list", flag])?;
-    let stdout = std::str::from_utf8(&output.stdout).context("Homebrew list returned non-UTF-8 output")?;
-    let installed: Vec<&str> = stdout.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
-    let mut missing = Vec::new();
-    for package in packages {
-        let name = package.as_str();
-        if !installed.iter().any(|inst| *inst == name || name.ends_with(&format!("/{inst}"))) {
-            missing.push(name);
-        }
-    }
-    Ok(missing)
-}
-
 pub(crate) fn executable_path(formula: &str, executable: &str) -> Result<String> {
     let brew = find_executable()?.context(HOMEBREW_UNAVAILABLE)?;
     let output = host::run("Homebrew formula prefix", &brew, ["--prefix", formula])?;
@@ -84,6 +68,23 @@ pub(crate) fn update_and_upgrade(formulae: bool, casks: bool) -> Result<()> {
         host::run("Homebrew cask upgrade", &brew, ["upgrade", "--cask"])?;
     }
     Ok(())
+}
+
+fn missing_packages<'a>(brew: &str, flag: &str, packages: &'a [String]) -> Result<Vec<&'a str>> {
+    if packages.is_empty() {
+        return Ok(Vec::new());
+    }
+    let output = host::run("Homebrew installed package query", brew, ["list", flag])?;
+    let stdout = std::str::from_utf8(&output.stdout).context("Homebrew list returned non-UTF-8 output")?;
+    let installed: Vec<&str> = stdout.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+    let mut missing = Vec::new();
+    for package in packages {
+        let name = package.as_str();
+        if !installed.iter().any(|inst| *inst == name || name.ends_with(&format!("/{inst}"))) {
+            missing.push(name);
+        }
+    }
+    Ok(missing)
 }
 
 fn find_executable() -> Result<Option<String>> {

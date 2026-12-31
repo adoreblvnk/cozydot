@@ -20,8 +20,6 @@ pub(crate) enum Outcome {
 
 const GNOME_MEDIA_KEYS: &str = "org.gnome.settings-daemon.plugins.media-keys";
 const TERMINAL_SHORTCUT: &str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/cozydot-terminal/";
-const DASH_TO_DOCK_UUID: &str = "dash-to-dock@micxgx.gmail.com";
-const ROUNDED_CORNERS_UUID: &str = "rounded-window-corners@fxgn";
 
 pub(crate) fn apply_settings(gnome: &Gnome) -> Result<()> {
     if let Some(button_layout) = &gnome.button_layout {
@@ -137,7 +135,7 @@ pub(crate) fn apply_extensions(extensions: &[String]) -> Result<Outcome> {
 }
 
 pub(crate) fn apply_dash_to_dock() -> Result<Outcome> {
-    match install_or_enable_extension(DASH_TO_DOCK_UUID) {
+    match install_or_enable_extension("dash-to-dock@micxgx.gmail.com") {
         Ok(Outcome::LoginRequired) => return Ok(Outcome::LoginRequired),
         Ok(Outcome::Completed) => {}
         Err(error) => {
@@ -165,18 +163,13 @@ pub(crate) fn apply_dash_to_dock() -> Result<Outcome> {
 }
 
 pub(crate) fn apply_rounded_window_corners() -> Result<Outcome> {
-    match install_or_enable_extension(ROUNDED_CORNERS_UUID) {
+    // Rounded Window Corners Native follows libadwaita & gtk.css automatically
+    match install_or_enable_extension("rounded-window-corners@ztrahmet.github.io") {
         Ok(Outcome::LoginRequired) => return Ok(Outcome::LoginRequired),
         Ok(Outcome::Completed) => {}
         Err(error) => {
             anstream::eprintln!("{WARNING}warning:{WARNING:#} failed to apply Rounded Window Corners: {error}");
-            return Ok(Outcome::Completed);
         }
-    }
-    let key = "/org/gnome/shell/extensions/rounded-window-corners-reborn/global-rounded-corner-settings";
-    let value = "{'padding': <{'left': uint32 1, 'right': 1, 'top': 1, 'bottom': 1}>, 'keepRoundedCorners': <{'maximized': false, 'fullscreen': false}>, 'borderRadius': <uint32 16>, 'smoothing': <0.5>, 'borderColor': <(0.5, 0.5, 0.5, 1.0)>, 'enabled': <true>}";
-    if let Err(error) = host::run("dconf write", "dconf", ["write", key, value]) {
-        anstream::eprintln!("{WARNING}warning:{WARNING:#} failed to write Rounded Window Corners settings: {error}");
     }
     Ok(Outcome::Completed)
 }

@@ -1,17 +1,18 @@
 //! Linux-specific apply stages & APT prerequisite derivation
 
+use anyhow::Result;
+
 use crate::{
     config::{AptArch, Config, Enablement, Gnome, LinuxDesktop, LinuxPrograms, select_distro_uri},
     operations::{
         desktop::gnome,
-        host::{self, users},
+        host::{self, snapd, users},
         integrations::docker,
-        packages::{apt, binary, flatpak, homebrew, snapd},
+        packages::{appimage, apt, binary, flatpak, homebrew},
     },
     platform::{Arch, Distro, Platform, PlatformIdentity},
     spinner::run,
 };
-use anyhow::Result;
 
 const APT_PREREQS: [&str; 10] = [
     "build-essential",
@@ -57,14 +58,14 @@ pub(super) fn packages(config: &Config, platform: &Platform) -> Result<()> {
         Arch::Aarch64 => AptArch::Arm64,
     };
     // skip repos that do not publish for this host arch / distro family
-    for repo in &config.packages.linux.apt.repos {
+    for (name, repo) in &config.packages.linux.apt.repos {
         if repo.arch.as_ref().is_some_and(|values| !values.contains(&apt_arch)) {
             continue;
         }
         let Some(source_uri) = select_distro_uri(&repo.uris, platform.identity) else { continue };
         let suite = if repo.suite == "codename" { platform.distro_codename.clone() } else { repo.suite.clone() };
-        let apt_repo = apt::repo::AptRepo::new(repo, source_uri.to_owned(), suite, platform.arch);
-        repos.push((repo.name.as_str(), apt_repo));
+        let apt_repo = apt::repo::AptRepo::new(name, repo, source_uri.to_owned(), suite, platform.arch);
+        repos.push((name.as_str(), apt_repo));
         repo_conflicts.extend(repo.conflicts.iter().cloned());
         repo_packages.extend(repo.packages.iter().cloned());
     }
@@ -110,7 +111,7 @@ pub(super) fn packages(config: &Config, platform: &Platform) -> Result<()> {
     // Homebrew on Linux installs GUI casks as AppImages in ~/Applications without .desktop files,
     // so start appimaged to register them in the desktop launcher
     if !casks.is_empty() {
-        run("Installing", "appimaged", || binary::appimage::install_daemon(platform.arch))?;
+        run("Installing", "appimaged", || appimage::install_daemon(platform.arch))?;
     }
     if !formulae.is_empty() || !casks.is_empty() {
         if !homebrew::is_installed()? {
@@ -177,12 +178,8 @@ pub(super) fn desktop(config: &Config) -> Result<()> {
     let Some(gnome) = linux.and_then(|desktop| desktop.gnome.as_ref()).filter(|gnome| gnome.has_intent()) else {
         return Ok(());
     };
-    if gnome.button_layout.is_some()
-        || gnome.center_new_windows.is_some()
-        || gnome.files.is_some()
-        || gnome.idle.is_some()
-        || gnome.keyboard.is_some()
-    {
+    let settings = (&gnome.button_layout, &gnome.center_new_windows, &gnome.files, &gnome.idle, &gnome.keyboard);
+    if !matches!(settings, (None, None, None, None, None)) {
         run("Writing", "GNOME settings", || gnome::apply_settings(gnome))?;
     }
     if let Some(executable) = &gnome.terminal {

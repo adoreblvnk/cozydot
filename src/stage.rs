@@ -10,22 +10,22 @@ pub enum Stage {
     Tools,
     Fonts,
     Dotfiles,
-    Skills,
     Programs,
     Desktop,
+    Skills,
 }
 
 impl Stage {
-    pub fn name(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
             Self::System => "system",
             Self::Packages => "packages",
             Self::Tools => "tools",
             Self::Fonts => "fonts",
             Self::Dotfiles => "dotfiles",
-            Self::Skills => "skills",
             Self::Programs => "programs",
             Self::Desktop => "desktop",
+            Self::Skills => "skills",
         }
     }
 
@@ -34,8 +34,12 @@ impl Stage {
         match self {
             Self::System => None,
             Self::Packages => Some(Self::System),
+            Self::Tools => Some(Self::Packages),
+            Self::Fonts => Some(Self::Packages),
+            Self::Dotfiles => Some(Self::Packages),
+            Self::Programs => Some(Self::Packages),
+            Self::Desktop => Some(Self::Packages),
             Self::Skills => Some(Self::Tools),
-            Self::Tools | Self::Fonts | Self::Dotfiles | Self::Programs | Self::Desktop => Some(Self::Packages),
         }
     }
 

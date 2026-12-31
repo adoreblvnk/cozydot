@@ -1,10 +1,11 @@
 //! Install uv & manage Python versions
 
+use anyhow::{Context, Result, ensure};
+
 use crate::{
     operations::host::{self, is_regular_executable, require_regular_executable, shell::append_profile, temp_path},
     paths,
 };
-use anyhow::{Context, Result, ensure};
 
 const UV_INIT: &str = r#"if [ -f "$HOME/.local/bin/env" ]; then
   . "$HOME/.local/bin/env"
@@ -34,7 +35,7 @@ pub fn install() -> Result<()> {
     append_profile(UV_INIT)
 }
 
-pub(crate) fn install_py(selector: &str) -> Result<()> {
+pub(crate) fn install_python(selector: &str) -> Result<()> {
     let uv = require_regular_executable(
         &paths::home()?.join(".local/bin/uv"),
         "managed tool executable path",
@@ -45,7 +46,7 @@ pub(crate) fn install_py(selector: &str) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn upgrade_py() -> Result<()> {
+pub(crate) fn upgrade_python() -> Result<()> {
     let uv = require_regular_executable(
         &paths::home()?.join(".local/bin/uv"),
         "managed tool executable path",

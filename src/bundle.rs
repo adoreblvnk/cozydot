@@ -1,10 +1,5 @@
 //! Bundled presets & built-in dotfiles embedded in the binary
 
-use crate::{operations::host, paths, style::WARNING};
-use anyhow::{Context, Result, bail, ensure};
-use clap::ValueEnum;
-use rust_embed::Embed;
-use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs::{self, File},
@@ -12,6 +7,13 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Component, Path, PathBuf},
 };
+
+use anyhow::{Context, Result, bail, ensure};
+use clap::ValueEnum;
+use rust_embed::Embed;
+use sha2::{Digest, Sha256};
+
+use crate::{operations::host, paths, style::WARNING};
 
 #[derive(Embed)]
 #[folder = "dotfiles/"]
@@ -22,6 +24,7 @@ pub enum Preset {
     Cli,
     Vm,
     None,
+    Full,
 }
 
 impl Preset {
@@ -30,6 +33,7 @@ impl Preset {
             Self::Cli => include_str!("../configs/presets/cli.yaml"),
             Self::Vm => include_str!("../configs/presets/vm.yaml"),
             Self::None => include_str!("../configs/presets/none.yaml"),
+            Self::Full => include_str!("../configs/presets/full.yaml"),
         }
     }
 }
@@ -123,29 +127,6 @@ pub fn unpack_dotfiles() -> Result<PathBuf> {
     Ok(dir)
 }
 
-// hash every unpacked file in `package` so future updates detect local edits before overwriting
-fn package_hashes(dir: &Path, package: &str) -> Result<BTreeMap<String, String>> {
-    let mut hashes = BTreeMap::new();
-    let mut pending = vec![dir.join(package)];
-    while let Some(current) = pending.pop() {
-        for entry in fs::read_dir(&current).with_context(|| format!("read {}", current.display()))? {
-            let path = entry?.path();
-            if fs::symlink_metadata(&path)?.is_dir() {
-                pending.push(path);
-                continue;
-            }
-            let relative = path.strip_prefix(dir)?.to_string_lossy().into_owned();
-            let bytes = fs::read(&path).with_context(|| format!("read {}", path.display()))?;
-            hashes.insert(relative, hex(&bytes));
-        }
-    }
-    Ok(hashes)
-}
-
-fn hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 /// Write `bytes` to `root/relative` with Unix permissions `mode`
 pub(crate) fn write_file(root: &Path, relative: &Path, bytes: &[u8], mode: u32) -> Result<()> {
     // create missing dirs & refuse symlinked ones so writes stay inside `root`
@@ -173,4 +154,27 @@ pub(crate) fn write_file(root: &Path, relative: &Path, bytes: &[u8], mode: u32) 
     temp.persist(root.join(relative))?;
     File::open(&parent)?.sync_all()?;
     Ok(())
+}
+
+// hash every unpacked file in `package` so future updates detect local edits before overwriting
+fn package_hashes(dir: &Path, package: &str) -> Result<BTreeMap<String, String>> {
+    let mut hashes = BTreeMap::new();
+    let mut pending = vec![dir.join(package)];
+    while let Some(current) = pending.pop() {
+        for entry in fs::read_dir(&current).with_context(|| format!("read {}", current.display()))? {
+            let path = entry?.path();
+            if fs::symlink_metadata(&path)?.is_dir() {
+                pending.push(path);
+                continue;
+            }
+            let relative = path.strip_prefix(dir)?.to_string_lossy().into_owned();
+            let bytes = fs::read(&path).with_context(|| format!("read {}", path.display()))?;
+            hashes.insert(relative, hex(&bytes));
+        }
+    }
+    Ok(hashes)
+}
+
+fn hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
 }

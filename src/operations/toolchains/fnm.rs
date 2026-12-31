@@ -1,5 +1,7 @@
 //! Install fnm & manage Node.js versions
 
+use anyhow::{Context, Result, ensure};
+
 use crate::{
     operations::{
         host::shell::append_shell_rc,
@@ -8,7 +10,6 @@ use crate::{
     },
     paths,
 };
-use anyhow::{Context, Result, ensure};
 
 // on Linux fnm lives in ~/.local/share/fnm (not on default PATH), while macOS installs it via Homebrew
 const FNM_BASH_INIT: &str = r#"FNM_PATH="$HOME/.local/share/fnm"

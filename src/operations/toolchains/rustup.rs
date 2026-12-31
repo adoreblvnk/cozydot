@@ -24,7 +24,7 @@ pub fn install(selector: &str) -> Result<()> {
     append_profile(CARGO_INIT)
 }
 
-pub(crate) fn update_toolchains() -> Result<()> {
+pub(crate) fn update() -> Result<()> {
     let rustup = require_regular_executable(
         &paths::home()?.join(".cargo/bin/rustup"),
         "managed tool executable path",

@@ -1,7 +1,8 @@
 //! Link, back up & unlink dotfile packages via GNU Stow
 
-use anyhow::{Context, Result, bail, ensure};
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, path::PathBuf};
+
+use anyhow::{Context, Result, bail, ensure};
 
 use super::host;
 use crate::paths;
@@ -36,7 +37,7 @@ pub(crate) fn apply(stow_dir: &Path, packages: &[String], replace: bool) -> Resu
     let mut conflicts = Vec::new();
     if replace {
         for package in packages {
-            collect_conflicts(&stow_dir.join(package), home.clone(), package, &mut conflicts)?;
+            collect_conflicts(stow_dir.join(package), home.clone(), package, &mut conflicts)?;
         }
         // back up each target once when multiple Stow packages claim it
         conflicts.sort_by(|left, right| left.1.cmp(&right.1));
@@ -73,40 +74,6 @@ pub(crate) fn apply(stow_dir: &Path, packages: &[String], replace: bool) -> Resu
     Ok(())
 }
 
-// find existing files in $HOME that would block Stow from creating its symlinks (ignoring files already linked to `source`)
-fn collect_conflicts(
-    source: &Path,
-    target: PathBuf,
-    package: &str,
-    conflicts: &mut Vec<(String, PathBuf)>,
-) -> Result<()> {
-    let context = || format!("read dotfiles source metadata {}", source.display());
-    let source_metadata = fs::symlink_metadata(source).with_context(context)?;
-    let target_is_dir = fs::symlink_metadata(&target).is_ok_and(|metadata| metadata.file_type().is_dir());
-    // when both source & target are real directories, walk inside to check individual files
-    if source_metadata.file_type().is_dir() && target_is_dir {
-        let mut entries = fs::read_dir(source)?.collect::<std::io::Result<Vec<_>>>()?;
-        entries.sort_by_key(std::fs::DirEntry::file_name);
-        for entry in entries {
-            collect_conflicts(&entry.path(), target.join(entry.file_name()), package, conflicts)?;
-        }
-        return Ok(());
-    }
-    let file_type = source_metadata.file_type();
-    let supported = file_type.is_dir() || file_type.is_file() || file_type.is_symlink();
-    ensure!(supported, "unsupported dotfiles source type at {}", source.display());
-    // anything already at `target` that doesn't point to `source` must be backed up before Stow runs
-    match fs::symlink_metadata(&target) {
-        Ok(_) if !same_file::is_same_file(&target, source).unwrap_or(false) => {
-            conflicts.push((package.to_owned(), target))
-        }
-        Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error).context("read dotfile destination metadata"),
-    }
-    Ok(())
-}
-
 /// Remove Stow symlinks from $HOME without copying them back (used by bundle refresh before overwriting built-in packages)
 pub(crate) fn unstow(stow_dir: &Path, packages: &[String]) -> Result<()> {
     let home = paths::home()?;
@@ -129,42 +96,82 @@ pub(crate) fn unlink(stow_dir: &Path, packages: &[String]) -> Result<()> {
     for package in packages {
         let package_dir = stow_dir.join(package);
         if fs::symlink_metadata(&package_dir).is_ok_and(|metadata| metadata.file_type().is_dir()) {
-            replace_links_with_copies(&package_dir, &home, false)?;
+            replace_links_with_copies(package_dir, home.clone())?;
+        }
+    }
+    Ok(())
+}
+
+// find existing files in $HOME that would block Stow from creating its symlinks (ignoring files already linked to `source`)
+fn collect_conflicts(
+    root_source: PathBuf,
+    root_target: PathBuf,
+    package: &str,
+    conflicts: &mut Vec<(String, PathBuf)>,
+) -> Result<()> {
+    let mut pending = vec![(root_source, root_target)];
+    while let Some((source, target)) = pending.pop() {
+        let context = || format!("read dotfiles source metadata {}", source.display());
+        let source_metadata = fs::symlink_metadata(&source).with_context(context)?;
+        let target_is_dir = fs::symlink_metadata(&target).is_ok_and(|metadata| metadata.file_type().is_dir());
+        // when both source & target are real directories, walk inside to check individual files
+        if source_metadata.file_type().is_dir() && target_is_dir {
+            let mut entries = fs::read_dir(&source)?.collect::<std::io::Result<Vec<_>>>()?;
+            entries.sort_by_key(std::fs::DirEntry::file_name);
+            for entry in entries.into_iter().rev() {
+                pending.push((entry.path(), target.join(entry.file_name())));
+            }
+            continue;
+        }
+        let file_type = source_metadata.file_type();
+        let supported = file_type.is_dir() || file_type.is_file() || file_type.is_symlink();
+        ensure!(supported, "unsupported dotfiles source type at {}", source.display());
+        // anything already at `target` that doesn't point to `source` must be backed up before Stow runs
+        match fs::symlink_metadata(&target) {
+            Ok(_) if !same_file::is_same_file(&target, &source).unwrap_or(false) => {
+                conflicts.push((package.to_owned(), target))
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error).context("read dotfile destination metadata"),
         }
     }
     Ok(())
 }
 
 // walk a package directory & replace any Stow symlinks in $HOME with real standalone copies
-fn replace_links_with_copies(source: &Path, target: &Path, unfolded: bool) -> Result<()> {
-    let context = || format!("read dotfiles source metadata {}", source.display());
-    let source_meta = fs::symlink_metadata(source).with_context(context)?;
-    if source_meta.file_type().is_dir() {
-        // a folded directory symlink points the whole dir at the repo, so replace it with a real dir first
-        let is_folded = is_symlink_to(target, source);
-        if is_folded {
-            fs::remove_file(target)?;
-        }
-        if unfolded || is_folded {
-            fs::create_dir_all(target)?;
-            fs::set_permissions(target, source_meta.permissions())?;
-        }
-        if unfolded || is_folded || fs::symlink_metadata(target).is_ok_and(|m| m.file_type().is_dir()) {
-            let mut entries = fs::read_dir(source)?.collect::<std::io::Result<Vec<_>>>()?;
-            entries.sort_by_key(fs::DirEntry::file_name);
-            for entry in entries {
-                replace_links_with_copies(&entry.path(), &target.join(entry.file_name()), unfolded || is_folded)?;
+fn replace_links_with_copies(root_source: PathBuf, root_target: PathBuf) -> Result<()> {
+    let mut pending = vec![(root_source, root_target, false)];
+    while let Some((source, target, unfolded)) = pending.pop() {
+        let context = || format!("read dotfiles source metadata {}", source.display());
+        let source_meta = fs::symlink_metadata(&source).with_context(context)?;
+        if source_meta.file_type().is_dir() {
+            // a folded directory symlink points the whole dir at the repo, so replace it with a real dir first
+            let is_folded = is_symlink_to(&target, &source);
+            if is_folded {
+                fs::remove_file(&target)?;
             }
+            if unfolded || is_folded {
+                fs::create_dir_all(&target)?;
+                fs::set_permissions(&target, source_meta.permissions())?;
+            }
+            if unfolded || is_folded || fs::symlink_metadata(&target).is_ok_and(|m| m.file_type().is_dir()) {
+                let mut entries = fs::read_dir(&source)?.collect::<std::io::Result<Vec<_>>>()?;
+                entries.sort_by_key(fs::DirEntry::file_name);
+                for entry in entries.into_iter().rev() {
+                    pending.push((entry.path(), target.join(entry.file_name()), unfolded || is_folded));
+                }
+            }
+            continue;
         }
-        return Ok(());
-    }
-    if unfolded || is_symlink_to(target, source) {
-        // stage a real copy beside the symlink & swap it into place while keeping file permissions
-        let parent = target.parent().context("dotfile target has no parent")?;
-        let stage_ctx = || format!("create staging file beside {}", target.display());
-        let temp = tempfile::NamedTempFile::new_in(parent).with_context(stage_ctx)?;
-        fs::copy(source, temp.path()).with_context(|| format!("copy dotfile to {}", target.display()))?;
-        temp.persist(target).with_context(|| format!("replace dotfile symlink at {}", target.display()))?;
+        if unfolded || is_symlink_to(&target, &source) {
+            // stage a real copy beside the symlink & swap it into place while keeping file permissions
+            let parent = target.parent().context("dotfile target has no parent")?;
+            let stage_ctx = || format!("create staging file beside {}", target.display());
+            let temp = tempfile::NamedTempFile::new_in(parent).with_context(stage_ctx)?;
+            fs::copy(&source, temp.path()).with_context(|| format!("copy dotfile to {}", target.display()))?;
+            temp.persist(&target).with_context(|| format!("replace dotfile symlink at {}", target.display()))?;
+        }
     }
     Ok(())
 }
