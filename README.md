@@ -73,7 +73,7 @@ cargo install --path . --root ~/.local --locked
 ```bash
 # apply the defaults to this host
 cozydot apply
-# or start from a smaller preset: cli or vm
+# or start from a preset: cli, vm, none or full
 cozydot config use cli
 # change 1 setting, e.g. keep existing files instead of replacing them
 cozydot config set dotfiles.replace false
@@ -106,8 +106,10 @@ rm -rf ~/.config/cozydot ~/.local/share/cozydot
   Prints the current config, or 1 key such as `skills`.
 - `cozydot config set <key> <value>` \
   Sets 1 key in `config.yaml`, keeping comments & formatting. The value is YAML: `false`, `lts`, `[a, b]` or `null`.
+- `cozydot config create` \
+  Interactively creates `config.yaml` from bundled defaults & presets. Refuses when `config.yaml` exists or stdin is not a terminal.
 - `cozydot config use <preset>` \
-  Writes a preset as `config.yaml`: `cli` (headless) or `vm` (virtual machines). Refuses when `config.yaml` exists.
+  Writes a preset as `config.yaml`: `cli` (headless), `vm` (virtual machines), `none` (blank slate) or `full` (defaults plus optional non-conflicting apps, tools, fonts & skills). Refuses when `config.yaml` exists.
 
 ### Configuration
 
@@ -136,9 +138,11 @@ cozydot installs packages in a fixed preference order so system tools stay nativ
 
 1. **APT** for OS & hardware-coupled packages (Linux)
 2. **Homebrew** for cross-platform CLI tools & desktop casks
-3. **Signed 3rd-party APT repos** for vendor packages not in distro repos (`docker`, `helium`, `librewolf`, `wezterm`)
+3. **Signed 3rd-party APT repos** for vendor packages not in distro repos (`docker`, `librewolf`, `wezterm`)
 4. **Flatpak** for sandboxed Linux desktop apps
-5. **Direct binaries** for release artifacts without a maintained repo (`bitwarden`, `git-credential-manager`)
+5. **Direct binaries** for release artifacts without a maintained repo (`bitwarden`)
+
+See [docs/philosophy.md](docs/philosophy.md) for the reasoning behind these choices, Debian defaults, package manager tradeoffs & app picks.
 
 ### Privacy
 
