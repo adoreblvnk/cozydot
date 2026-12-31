@@ -1,0 +1,128 @@
+# full workstation setup (defaults plus extras)
+packages:
+  homebrew:
+    formulae:
+      - bat
+      - bottom
+      - can1357/tap/omp
+      - cmake
+      - dust
+      - eza
+      - fastfetch
+      - fd
+      - fzf
+      - gh
+      - jq
+      - opencode
+      - oxfmt
+      - oxlint
+      - panache
+      - presenterm
+      - resvg
+      - sevenzip
+      - shfmt
+      - starship
+      - tlrc
+      - tokei
+      - yazi
+      - yq
+      - zoxide
+    casks:
+      - antigravity-cli
+      - claude-code
+      - codex
+      - copilot-cli
+      - git-credential-manager
+      - localsend
+      - obsidian
+      - onlyoffice
+      - recordly
+      - shotcut
+      - zed
+  linux:
+    apt:
+      install:
+        - bash-completion
+        - default-jdk
+        - ffmpeg
+        - imagemagick
+        - openssh-server
+        - pass
+        - pinentry-tty
+        - qbittorrent
+        - qemu-system
+        - vim
+        - virt-manager
+        - wl-clipboard
+      repos:
+        helium:
+          key_url: https://raw.githubusercontent.com/imputnet/helium-linux/main/pubkey.asc
+          key_path: /usr/share/keyrings/helium.gpg
+          uris: {default: https://pkg.helium.computer/deb}
+          suite: stable
+          components: [main]
+          packages: [helium-bin]
+        vscode:
+          key_url: https://packages.microsoft.com/keys/microsoft.asc
+          key_path: /etc/apt/keyrings/microsoft.gpg
+          uris: {default: https://packages.microsoft.com/repos/code}
+          suite: stable
+          components: [main]
+          packages: [code]
+    flatpak:
+      apps:
+        - com.discordapp.Discord
+        - com.obsproject.Studio
+        - net.sapples.LiveCaptions
+        - org.telegram.desktop
+  macos:
+    homebrew:
+      casks:
+        - bitwarden
+        - discord
+        - helium-browser
+        - librewolf
+        - obs
+        - orbstack
+        - qbittorrent
+        - syntax-highlight
+        - telegram
+        - utm
+        - visual-studio-code
+        - wezterm@nightly
+tools:
+  npm:
+    - "@earendil-works/pi-coding-agent"
+    - "@excalidraw/cli"
+    - "@slidev/cli"
+    - firecrawl-cli
+    - skills
+fonts:
+  nerd:
+    - CascadiaCode
+    - FiraCode
+    - GeistMono
+    - Hack
+    - IBMPlexMono
+    - Iosevka
+    - JetBrainsMono
+    - Meslo
+    - Monaspace
+skills:
+  - adoreblvnk/cozydot@md-to-pdf
+  - anthropics/skills@docx
+  - anthropics/skills@pdf
+  - anthropics/skills@pptx
+  - astral-sh/agent-plugins@uv
+  - exa-labs/agent-skills@exa-search
+  - firecrawl/cli@firecrawl
+  - mattpocock/skills@handoff
+  - mattpocock/skills@writing-for-agents
+  - microsoft/playwright-cli@playwright-cli
+  - multica-ai/andrej-karpathy-skills@karpathy-guidelines
+  - pbakaus/impeccable@impeccable
+  - slidevjs/slidev@slidev
+  - upstash/context7@find-docs
+  - vercel-labs/skills@find-skills
+  - xberg-io/xberg@xberg
+  - yamadashy/repomix@repomix-explorer

@@ -14,6 +14,7 @@ packages:
       - bat
       - bottom
       - can1357/tap/omp
+      - cmake
       - eza
       - fastfetch
       - fd
@@ -28,7 +29,7 @@ packages:
       - yazi
       - yq
       - zoxide
-    casks: [obsidian, zed]
+    casks: [git-credential-manager, obsidian, zed]
     update: true
   linux:
     apt:
@@ -38,12 +39,13 @@ packages:
         - ffmpeg
         - imagemagick
         - openssh-server
+        - pass
         - pinentry-tty
         - vim
         - wl-clipboard
       update: upgrade
       repos:
-        - name: docker
+        docker:
           key_url: https://download.docker.com/linux/ubuntu/gpg
           key_path: /etc/apt/keyrings/docker.asc
           uris:
@@ -66,7 +68,7 @@ packages:
             - containerd.io
             - docker-buildx-plugin
             - docker-compose-plugin
-        - name: librewolf
+        librewolf:
           key_url: https://repo.librewolf.net/pubkey.gpg
           key_path: /etc/apt/keyrings/librewolf.gpg
           uris: {default: https://repo.librewolf.net}
@@ -75,7 +77,7 @@ packages:
           conflicts: [firefox, firefox-esr]
           packages:
             - librewolf
-        - name: wezterm
+        wezterm:
           key_url: https://apt.fury.io/wez/gpg.key
           key_path: /usr/share/keyrings/wezterm-fury.asc
           uris: {default: https://apt.fury.io/wez/}
@@ -89,12 +91,7 @@ packages:
       - name: bitwarden
         format: deb
         urls:
-          x86_64: https://github.com/bitwarden/clients/releases/download/desktop-v2026.10.0/Bitwarden-2026.10.0-amd64.deb
-      - name: git-credential-manager
-        format: deb
-        urls:
-          x86_64: https://github.com/git-ecosystem/git-credential-manager/releases/download/v2.9.1/gcm-linux-x64-2.9.1.deb
-          aarch64: https://github.com/git-ecosystem/git-credential-manager/releases/download/v2.9.1/gcm-linux-arm64-2.9.1.deb
+          x86_64: https://github.com/bitwarden/clients/releases/download/desktop-v2026.11.2/bit-Bitwarden-2026.11.2-amd64.deb
   macos:
     homebrew:
       formulae:
@@ -107,7 +104,6 @@ packages:
         - zsh-syntax-highlighting
       casks:
         - bitwarden
-        - git-credential-manager
         - librewolf
         - orbstack
         - syntax-highlight
@@ -128,19 +124,10 @@ dotfiles:
   linux: [bash, git-linux, librewolf-linux]
   macos: [git-macos, librewolf-macos, zsh]
 skills:
-  - addyosmani/web-quality-skills@accessibility
-  - addyosmani/web-quality-skills@web-quality-audit
-  - adoreblvnk/cozydot@md-to-pdf
-  - astral-sh/claude-code-plugins@uv
-  - firecrawl/cli@firecrawl
   - mattpocock/skills@writing-for-agents
-  - microsoft/playwright-cli@playwright-cli
   - multica-ai/andrej-karpathy-skills@karpathy-guidelines
-  - pbakaus/impeccable@impeccable
-  - slidevjs/slidev@slidev
   - upstash/context7@find-docs
   - vercel-labs/skills@find-skills
-  - xberg-io/xberg@xberg
   - yamadashy/repomix@repomix-explorer
 programs:
   linux:
