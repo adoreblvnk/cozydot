@@ -92,7 +92,7 @@ packages:
         - visual-studio-code
         - wezterm@nightly
 tools:
-  npm:
+  bun_pkg:
     - "@excalidraw/cli"
     - "@slidev/cli"
     - firecrawl-cli

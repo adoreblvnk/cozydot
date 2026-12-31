@@ -110,10 +110,10 @@ packages:
         - wezterm@nightly
 tools:
   rust: stable
-  bun: latest
+  bun: true
+  bun_pkg: [skills]
   python: "3"
   go: latest
-  npm: [skills]
   update: true
 fonts:
   nerd: [GeistMono]

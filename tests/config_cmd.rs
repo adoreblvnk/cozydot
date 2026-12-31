@@ -32,20 +32,20 @@ fn config_set_keeps_comments_and_inline_lists() {
     let env = TestEnv::new();
     env.write_config("# mine\nskills: [a/b@c, d/e@f] # pinned\ndotfiles:\n  # keep files\n  replace: true\n");
     env.cozydot().args(["config", "set", "dotfiles.replace", "false"]).assert().success();
-    env.cozydot().args(["config", "set", "tools.bun", "latest"]).assert().success();
+    env.cozydot().args(["config", "set", "tools.bun", "true"]).assert().success();
     let text = fs::read_to_string(env.root().join("cozydot/config.yaml")).unwrap();
     assert_eq!(
         text,
-        "# mine\nskills: [a/b@c, d/e@f] # pinned\ndotfiles:\n  # keep files\n  replace: false\ntools:\n  bun: latest\n"
+        "# mine\nskills: [a/b@c, d/e@f] # pinned\ndotfiles:\n  # keep files\n  replace: false\ntools:\n  bun: true\n"
     );
 }
 
 #[test]
 fn config_set_invalid_key_leaves_file_unchanged() {
     let env = TestEnv::new();
-    let original = "# mine\ntools: {bun: latest}\n";
+    let original = "# mine\ntools: {bun: true}\n";
     env.write_config(original);
-    let assert = env.cozydot().args(["config", "set", "tools.bu", "latest"]).assert().failure();
+    let assert = env.cozydot().args(["config", "set", "tools.bu", "true"]).assert().failure();
     assert.stderr(predicate::str::contains("tools.bu: unknown field `bu`"));
     assert_eq!(fs::read_to_string(env.root().join("cozydot/config.yaml")).unwrap(), original);
 }

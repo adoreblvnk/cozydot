@@ -1,6 +1,7 @@
 //! Derive prerequisites & run each platform's operations in dependency order
 
 mod dotfiles;
+mod homebrew;
 mod linux;
 mod macos;
 mod update;
@@ -17,7 +18,7 @@ use crate::{
         desktop::fonts,
         host::{self, git_identity},
         integrations::skills,
-        packages::{apt, homebrew, npm},
+        packages::{self, apt},
         toolchains::{bun, go, rustup, uv},
     },
     platform::{Arch, Platform, PlatformIdentity},
@@ -69,8 +70,7 @@ pub fn apply(config: &Config, platform: &Platform, stage: Option<Stage>, items: 
             missing.push(command);
         }
     }
-    // Bun's Linux installer downloads a zip, so ensure curl & unzip exist when bunx is missing
-    if stage == Stage::Skills && !macos && !host::has_executable_on_path("bunx") {
+    if stage == Stage::Skills && !macos && missing.contains(&StageCommand::Bunx) {
         for command in [StageCommand::Curl, StageCommand::Unzip] {
             if !host::has_executable_on_path(command.executable()) {
                 missing.push(command);
@@ -80,12 +80,12 @@ pub fn apply(config: &Config, platform: &Platform, stage: Option<Stage>, items: 
     if stage.needs_sudo() || missing.iter().any(|command| command.needs_sudo(macos)) {
         host::validate_sudo("sudo access")?;
     }
-    install_stage_commands(config, macos, &missing)?;
+    install_stage_commands(macos, &missing)?;
     run_stage(config, platform, stage, items)
 }
 
 // commands a single-stage run installs when missing from PATH
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum StageCommand {
     Curl,
     FcCache,
@@ -122,19 +122,18 @@ impl StageCommand {
 }
 
 // install only the missing commands 1 stage needs instead of running the whole packages stage
-fn install_stage_commands(config: &Config, macos: bool, missing: &[StageCommand]) -> Result<()> {
+fn install_stage_commands(macos: bool, missing: &[StageCommand]) -> Result<()> {
     let mut apt_packages = Vec::new();
-    let mut need_bun = false;
     for &command in missing {
         match command {
             StageCommand::Curl => apt_packages.push("curl".to_owned()),
             StageCommand::FcCache => apt_packages.push("fontconfig".to_owned()),
             StageCommand::Unzip => apt_packages.push("unzip".to_owned()),
             StageCommand::Stow if macos => {
-                run("Installing", "stow", || homebrew::install_packages(&["stow".into()], &[]))?;
+                run("Installing", "stow", || packages::homebrew::install_packages(&["stow".into()], &[]))?;
             }
             StageCommand::Stow => apt_packages.push("stow".to_owned()),
-            StageCommand::Bunx => need_bun = true,
+            StageCommand::Bunx => {}
         }
     }
     // install APT prerequisites first because Bun's Linux installer needs curl & unzip
@@ -142,11 +141,8 @@ fn install_stage_commands(config: &Config, macos: bool, missing: &[StageCommand]
         run("Updating", "APT package metadata", apt::update)?;
         run("Installing", &apt_packages.join(", "), || apt::install(&apt_packages))?;
     }
-    if need_bun {
-        let selector = config.tools.bun.as_deref().unwrap_or("latest");
-        if !bun::is_version_installed(selector)? {
-            run("Installing", "Bun", || bun::install(selector))?;
-        }
+    if missing.contains(&StageCommand::Bunx) && bun::find_executable()?.is_none() {
+        run("Installing", "Bun", bun::install)?;
     }
     Ok(())
 }
@@ -156,16 +152,27 @@ fn run_stage(config: &Config, platform: &Platform, stage: Stage, items: &[String
     match stage {
         Stage::System if macos => macos::system(config),
         Stage::System => linux::system(config, platform),
-        Stage::Packages if macos => macos::packages(config),
+        Stage::Packages if macos => homebrew::apply(&config.packages.homebrew, &config.packages.macos.homebrew, true),
         Stage::Packages => linux::packages(config, platform),
         Stage::Tools => apply_tools(&config.tools, platform.arch),
-        Stage::Fonts => apply_fonts(&config.fonts.nerd),
+        Stage::Fonts => {
+            if fonts::any_missing(&config.fonts.nerd)? {
+                run("Installing", "Nerd Fonts", || fonts::apply(&config.fonts.nerd, false))?;
+            }
+            Ok(())
+        }
         Stage::Dotfiles => dotfiles(config, platform, items),
         Stage::Programs if macos => Ok(()),
         Stage::Programs => linux::programs(&config.programs.linux),
         Stage::Desktop if macos => macos::desktop(config),
         Stage::Desktop => linux::desktop(config),
-        Stage::Skills => apply_skills(&selected_skills(&config.skills, items)?),
+        Stage::Skills => {
+            let selected = selected_skills(&config.skills, items)?;
+            if !selected.is_empty() {
+                run("Installing", "agent skills", || skills::install(&selected))?;
+            }
+            Ok(())
+        }
     }
 }
 
@@ -175,10 +182,8 @@ fn apply_tools(tools: &Tools, arch: Arch) -> Result<()> {
     {
         run("Installing", "Rust toolchain", || rustup::install(selector))?;
     }
-    if let Some(selector) = tools.bun.as_deref()
-        && !bun::is_version_installed(selector)?
-    {
-        run("Installing", "Bun", || bun::install(selector))?;
+    if tools.bun && bun::find_executable()?.is_none() {
+        run("Installing", "Bun", bun::install)?;
     }
     if let Some(selector) = &tools.python {
         if !uv::is_installed()? {
@@ -193,22 +198,11 @@ fn apply_tools(tools: &Tools, arch: Arch) -> Result<()> {
     {
         run("Installing", "Go toolchain", || go::install(selector, arch))?;
     }
-    if npm::any_missing(&tools.npm)? {
-        run("Installing", "npm packages", || npm::install(&tools.npm))?;
-    }
-    Ok(())
-}
-
-fn apply_fonts(families: &[String]) -> Result<()> {
-    if fonts::any_missing(families)? {
-        run("Installing", "Nerd Fonts", || fonts::apply(families, false))?;
-    }
-    Ok(())
-}
-
-fn apply_skills(skills: &[String]) -> Result<()> {
-    if !skills.is_empty() {
-        run("Installing", "agent skills", || skills::install(skills))?;
+    if !tools.bun_pkg.is_empty() {
+        let missing = bun::missing_packages(&tools.bun_pkg)?;
+        if !missing.is_empty() {
+            run("Installing", "Bun packages", || bun::install_packages(&missing))?;
+        }
     }
     Ok(())
 }
