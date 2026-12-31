@@ -1,13 +1,21 @@
-//! Install & update global npm packages through fnm
+//! Install & update global npm packages through Bun
+
+use std::fs;
 
 use anyhow::{Context, Result};
+use serde_json::Value;
 
-use crate::operations::{host, toolchains::fnm};
+use crate::{
+    operations::{host, toolchains::bun},
+    paths,
+};
 
 pub(crate) fn any_missing(packages: &[String]) -> Result<bool> {
-    let Some(fnm) = fnm::find_executable()? else { return Ok(!packages.is_empty()) };
+    if bun::find_executable()?.is_none() {
+        return Ok(!packages.is_empty());
+    }
     for package in packages {
-        if !is_installed(&fnm, package)? {
+        if !is_installed(package)? {
             return Ok(true);
         }
     }
@@ -15,33 +23,41 @@ pub(crate) fn any_missing(packages: &[String]) -> Result<bool> {
 }
 
 pub(crate) fn install(packages: &[String]) -> Result<()> {
-    let fnm = fnm::find_executable()?.context("npm install: managed fnm is unavailable after install")?;
+    let bun = bun::find_executable()?.context("npm install: managed bun is unavailable after install")?;
     let mut missing = Vec::new();
     for package in packages {
-        if !is_installed(&fnm, package)? {
+        if !is_installed(package)? {
             missing.push(package.as_str());
         }
     }
     if missing.is_empty() {
         return Ok(());
     }
-    let mut args = vec!["exec", "--using=default", "--"];
-    args.extend(["npm", "install", "--global", "--dangerously-allow-all-scripts", "--"]);
+    let mut args = vec!["install", "--global", "--trust", "--"];
     args.extend(missing);
-    host::run("npm package install", &fnm, args)?;
+    host::run("npm package install", &bun, args)?;
     Ok(())
 }
 
 pub(crate) fn update() -> Result<()> {
-    let Some(fnm) = fnm::find_executable()? else { return Ok(()) };
-    let args = ["exec", "--using=default", "--", "npm", "update", "--global", "--dangerously-allow-all-scripts"];
-    host::run("npm package update", &fnm, args)?;
+    let Some(bun) = bun::find_executable()? else { return Ok(()) };
+    host::run("npm package update", &bun, ["update", "--global", "--trust"])?;
     Ok(())
 }
 
-fn is_installed(fnm: &str, package: &str) -> Result<bool> {
+fn is_installed(package: &str) -> Result<bool> {
     // split at the final @ so scoped names remain intact while versions/tags are ignored
     let name = package.rsplit_once('@').filter(|(name, _)| !name.is_empty()).map_or(package, |(name, _)| name);
-    let args = ["exec", "--using=default", "--", "npm", "list", "--global", "--depth=0", "--", name];
-    Ok(host::output(fnm, args)?.status.success())
+    // read Bun's global manifest because `bun pm ls -g <pkg>` exits 0 for missing packages
+    let manifest_path = paths::home()?.join(".bun/install/global/package.json");
+    let text = match fs::read_to_string(&manifest_path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => {
+            return Err(error).with_context(|| format!("read Bun global manifest {}", manifest_path.display()));
+        }
+    };
+    let manifest: Value = serde_json::from_str(&text)
+        .with_context(|| format!("parse Bun global manifest {}", manifest_path.display()))?;
+    Ok(manifest.get("dependencies").and_then(|deps| deps.get(name)).is_some())
 }

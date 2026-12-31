@@ -28,11 +28,8 @@ export GPG_TTY=$(tty)
 export PINENTRY_USER_DATA=USE_TTY=1
 
 # Toolchains
-FNM_PATH=~/.local/share/fnm
-if [[ -d "$FNM_PATH" ]]; then
-  export PATH="$FNM_PATH:$PATH"
-  eval "$(fnm env --use-on-cd --shell zsh)"
-fi
+export BUN_INSTALL="$HOME/.bun"
+export PATH="$BUN_INSTALL/bin:$PATH"
 
 # uv
 if command -v uv &>/dev/null; then eval "$(uv generate-shell-completion zsh)"; fi

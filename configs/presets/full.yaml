@@ -17,6 +17,7 @@ packages:
       - oxfmt
       - oxlint
       - panache
+      - pi-coding-agent
       - presenterm
       - resvg
       - sevenzip
@@ -92,7 +93,6 @@ packages:
         - wezterm@nightly
 tools:
   npm:
-    - "@earendil-works/pi-coding-agent"
     - "@excalidraw/cli"
     - "@slidev/cli"
     - firecrawl-cli

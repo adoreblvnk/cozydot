@@ -12,7 +12,7 @@ use crate::{
         host,
         packages::{apt, flatpak, homebrew, npm},
         self_update,
-        toolchains::{fnm, go, rustup, uv},
+        toolchains::{bun, go, rustup, uv},
     },
     platform::{Arch, Platform, PlatformIdentity},
     spinner::run,
@@ -89,12 +89,12 @@ fn update_tools(tools: &Tools, arch: Arch) -> Result<()> {
             run("Updating", "Rust toolchains", rustup::update)?;
         }
     }
-    if let Some(selector) = tools.node.as_deref() {
-        let installed = fnm::is_installed()?;
-        if !installed {
-            run("Installing", "fnm", fnm::install)?;
+    if let Some(selector) = tools.bun.as_deref() {
+        if !bun::is_installed()? {
+            run("Installing", "Bun", || bun::install(selector))?;
+        } else {
+            run("Updating", "Bun", || bun::update(selector))?;
         }
-        run(if installed { "Updating" } else { "Installing" }, "Node.js", || fnm::install_version(selector))?;
     }
     if tools.python.is_some() {
         if !uv::is_installed()? {
@@ -105,7 +105,7 @@ fn update_tools(tools: &Tools, arch: Arch) -> Result<()> {
     if tools.go.as_deref() == Some("latest") && !go::is_installed("latest", arch)? {
         run("Updating", "Go toolchain", || go::update("latest", arch))?;
     }
-    if !tools.npm.is_empty() && fnm::is_installed()? {
+    if !tools.npm.is_empty() && bun::is_installed()? {
         run("Updating", "npm packages", npm::update)?;
     }
     Ok(())

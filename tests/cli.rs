@@ -26,8 +26,8 @@ fn check_merges_config_over_defaults() {
     let env = TestEnv::new();
     env.cozydot().env("XDG_CURRENT_DESKTOP", "GNOME").arg("check").assert().success();
 
-    env.write_config("tools: {nod: lts}\n");
-    env.cozydot().arg("check").assert().failure().stderr(predicate::str::contains("tools.nod"));
+    env.write_config("tools: {bu: latest}\n");
+    env.cozydot().arg("check").assert().failure().stderr(predicate::str::contains("tools.bu"));
 }
 
 // every preset writes a valid config.yaml & config use never replaces an existing one

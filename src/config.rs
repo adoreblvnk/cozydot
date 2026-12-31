@@ -53,11 +53,15 @@ impl Config {
         self.packages.linux.validate()?;
 
         // tools
+        if let Some(bun) = self.tools.bun.as_deref() {
+            let is_semver = semver::Version::parse(bun).is_ok_and(|v| v.pre.is_empty() && v.build.is_empty());
+            ensure!(bun == "latest" || is_semver, "tools.bun: expected `latest` or an exact version such as `1.5.0`");
+        }
         if let Some(go) = self.tools.go.as_deref() {
             let is_semver = semver::Version::parse(go).is_ok_and(|v| v.pre.is_empty() && v.build.is_empty());
             ensure!(go == "latest" || is_semver, "tools.go: expected `latest` or an exact version such as `1.24.6`");
         }
-        ensure!(self.tools.npm.is_empty() || self.tools.node.is_some(), "tools.npm: requires tools.node");
+        ensure!(self.tools.npm.is_empty() || self.tools.bun.is_some(), "tools.npm: requires tools.bun");
 
         // fonts
         validate_definition_names(&self.fonts.nerd, "fonts.nerd")?;
@@ -370,7 +374,7 @@ pub struct Homebrew {
 #[serde(deny_unknown_fields, default)]
 pub struct Tools {
     pub rust: Option<String>,
-    pub node: Option<String>,
+    pub bun: Option<String>,
     pub python: Option<String>,
     pub go: Option<String>,
     pub npm: Vec<String>,

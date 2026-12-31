@@ -18,7 +18,7 @@ use crate::{
         host::{self, git_identity},
         integrations::skills,
         packages::{apt, homebrew, npm},
-        toolchains::{fnm, go, rustup, uv},
+        toolchains::{bun, go, rustup, uv},
     },
     platform::{Arch, Platform, PlatformIdentity},
     spinner::run,
@@ -69,6 +69,14 @@ pub fn apply(config: &Config, platform: &Platform, stage: Option<Stage>, items: 
             missing.push(command);
         }
     }
+    // Bun's Linux installer downloads a zip, so ensure curl & unzip exist when bunx is missing
+    if stage == Stage::Skills && !macos && !host::has_executable_on_path("bunx") {
+        for command in [StageCommand::Curl, StageCommand::Unzip] {
+            if !host::has_executable_on_path(command.executable()) {
+                missing.push(command);
+            }
+        }
+    }
     if stage.needs_sudo() || missing.iter().any(|command| command.needs_sudo(macos)) {
         host::validate_sudo("sudo access")?;
     }
@@ -82,7 +90,8 @@ enum StageCommand {
     Curl,
     FcCache,
     Stow,
-    Npx,
+    Unzip,
+    Bunx,
 }
 
 impl StageCommand {
@@ -91,7 +100,7 @@ impl StageCommand {
             Stage::Fonts if macos => &[Self::Curl],
             Stage::Fonts => &[Self::Curl, Self::FcCache],
             Stage::Dotfiles => &[Self::Stow],
-            Stage::Skills => &[Self::Npx],
+            Stage::Skills => &[Self::Bunx],
             _ => &[],
         }
     }
@@ -101,41 +110,43 @@ impl StageCommand {
             Self::Curl => "curl",
             Self::FcCache => "fc-cache",
             Self::Stow => "stow",
-            Self::Npx => "npx",
+            Self::Unzip => "unzip",
+            Self::Bunx => "bunx",
         }
     }
 
     fn needs_sudo(self, macos: bool) -> bool {
-        // only Linux APT installs need sudo, since npx uses fnm in $HOME & macOS uses Homebrew
-        !macos && !matches!(self, Self::Npx)
+        // only Linux APT installs need sudo, since bun installs into $HOME & macOS uses Homebrew
+        !macos && !matches!(self, Self::Bunx)
     }
 }
 
 // install only the missing commands 1 stage needs instead of running the whole packages stage
 fn install_stage_commands(config: &Config, macos: bool, missing: &[StageCommand]) -> Result<()> {
     let mut apt_packages = Vec::new();
+    let mut need_bun = false;
     for &command in missing {
         match command {
             StageCommand::Curl => apt_packages.push("curl".to_owned()),
             StageCommand::FcCache => apt_packages.push("fontconfig".to_owned()),
+            StageCommand::Unzip => apt_packages.push("unzip".to_owned()),
             StageCommand::Stow if macos => {
                 run("Installing", "stow", || homebrew::install_packages(&["stow".into()], &[]))?;
             }
             StageCommand::Stow => apt_packages.push("stow".to_owned()),
-            StageCommand::Npx => {
-                if !fnm::is_installed()? {
-                    run("Installing", "fnm", fnm::install)?;
-                }
-                let selector = config.tools.node.as_deref().unwrap_or("lts");
-                if !fnm::is_version_installed(selector)? {
-                    run("Installing", "Node.js", || fnm::install_version(selector))?;
-                }
-            }
+            StageCommand::Bunx => need_bun = true,
         }
     }
+    // install APT prerequisites first because Bun's Linux installer needs curl & unzip
     if !apt_packages.is_empty() {
         run("Updating", "APT package metadata", apt::update)?;
         run("Installing", &apt_packages.join(", "), || apt::install(&apt_packages))?;
+    }
+    if need_bun {
+        let selector = config.tools.bun.as_deref().unwrap_or("latest");
+        if !bun::is_version_installed(selector)? {
+            run("Installing", "Bun", || bun::install(selector))?;
+        }
     }
     Ok(())
 }
@@ -164,13 +175,10 @@ fn apply_tools(tools: &Tools, arch: Arch) -> Result<()> {
     {
         run("Installing", "Rust toolchain", || rustup::install(selector))?;
     }
-    if let Some(selector) = tools.node.as_deref() {
-        if !fnm::is_installed()? {
-            run("Installing", "fnm", fnm::install)?;
-        }
-        if !fnm::is_version_installed(selector)? {
-            run("Installing", "Node.js", || fnm::install_version(selector))?;
-        }
+    if let Some(selector) = tools.bun.as_deref()
+        && !bun::is_version_installed(selector)?
+    {
+        run("Installing", "Bun", || bun::install(selector))?;
     }
     if let Some(selector) = &tools.python {
         if !uv::is_installed()? {

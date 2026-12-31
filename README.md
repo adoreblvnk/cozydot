@@ -95,7 +95,7 @@ rm -rf ~/.config/cozydot ~/.local/share/cozydot
 ## Usage
 
 - `cozydot apply [stage [item…]]` \
-  Applies config to the host. Stages run in order: `system`, `packages`, `tools`, `fonts`, `dotfiles`, `skills`, `programs`, `desktop`. When a stage fails, stages that depend on it are skipped & the rest still run. `apply <stage>` runs 1 stage & installs only the commands it needs (`stow`, `npx`, `curl`). Only `dotfiles` & `skills` take items, such as `cozydot apply skills impeccable`. sudo is asked for only when a stage needs it.
+  Applies config to the host. Stages run in order: `system`, `packages`, `tools`, `fonts`, `dotfiles`, `skills`, `programs`, `desktop`. When a stage fails, stages that depend on it are skipped & the rest still run. `apply <stage>` runs 1 stage & installs only the commands it needs (`stow`, `bunx`, `curl`, `unzip`). Only `dotfiles` & `skills` take items, such as `cozydot apply skills impeccable`. sudo is asked for only when a stage needs it.
 - `cozydot check` \
   Validates `config.yaml` merged over the defaults against schema constraints & detected platform capabilities without changing system state.
 - `cozydot unlink [package…]` \
@@ -105,7 +105,7 @@ rm -rf ~/.config/cozydot ~/.local/share/cozydot
 - `cozydot config get [key]` \
   Prints the current config, or 1 key such as `skills`.
 - `cozydot config set <key> <value>` \
-  Sets 1 key in `config.yaml`, keeping comments & formatting. The value is YAML: `false`, `lts`, `[a, b]` or `null`.
+  Sets 1 key in `config.yaml`, keeping comments & formatting. The value is YAML: `false`, `latest`, `[a, b]` or `null`.
 - `cozydot config create` \
   Interactively creates `config.yaml` from bundled defaults & presets. Refuses when `config.yaml` exists or stdin is not a terminal.
 - `cozydot config use <preset>` \
@@ -122,7 +122,7 @@ rm -rf ~/.config/cozydot ~/.local/share/cozydot
 ```yaml
 system:   # OS settings per platform (sudo group, unattended upgrades)
 packages: # APT repos, Flatpaks, Homebrew formulae & casks, GitHub binaries
-tools:    # Rust, Node.js (fnm), Python (uv), Go, npm
+tools:    # Rust, Bun, Python (uv), Go, npm
 fonts:    # Nerd Font families
 dotfiles: # Stow packages (all, linux, macos)
 skills:   # agent skills
