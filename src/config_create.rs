@@ -1,4 +1,15 @@
-//! Interactive tree-navigator wizard driven by configs/config.yaml, presets & src/extras.yaml
+//! Interactive tree-navigator wizard driven by configs/config.yaml & presets
+
+use std::{
+    fmt, fs,
+    io::{self, IsTerminal},
+    path::{Path, PathBuf},
+};
+
+use anyhow::{Context, Result, ensure};
+use clap::ValueEnum;
+use inquire::{Confirm, InquireError, MultiSelect, Select, Text};
+use yaml_serde::{Mapping, Value};
 
 use crate::{
     bundle::{self, Preset},
@@ -6,17 +17,7 @@ use crate::{
     paths,
     style::{ERROR, STATUS},
 };
-use anyhow::{Context, Result, ensure};
-use clap::ValueEnum;
-use inquire::{Confirm, InquireError, MultiSelect, Select, Text};
-use std::{
-    fmt, fs,
-    io::{self, IsTerminal},
-    path::{Path, PathBuf},
-};
-use yaml_serde::{Mapping, Value};
 
-const EXTRAS_YAML: &str = include_str!("extras.yaml");
 const PAGE_SIZE: usize = 12;
 const ROOT_HELP: &str = "↑/↓ or j/k to move, Enter to open/toggle, Ctrl-C to cancel";
 const SUBMENU_HELP: &str = "↑/↓ or j/k to move, Enter to open/toggle, Esc to go back, Ctrl-C to cancel";
@@ -53,7 +54,7 @@ impl Profile {
     fn overlay(self) -> Result<Value> {
         match self {
             Self::Default => Ok(Value::Null),
-            Self::Preset(preset) => parse_yaml(preset.yaml()).context("parse bundled preset"),
+            Self::Preset(preset) => yaml_serde::from_str(preset.yaml()).context("parse bundled preset"),
         }
     }
 }
@@ -61,7 +62,8 @@ impl Profile {
 impl fmt::Display for Profile {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let name = self.name();
-        match first_comment(self.source()) {
+        let desc = self.source().lines().next().and_then(|line| line.trim().strip_prefix('#')).map(str::trim);
+        match desc.filter(|text| !text.is_empty()) {
             Some(desc) => write!(f, "{name} - {desc}"),
             None => f.write_str(&name),
         }
@@ -77,6 +79,7 @@ enum PromptOutcome<T> {
 enum NavAction<'a> {
     Branch { label: String, path: Vec<&'a str>, node: &'a Value },
     Sequence { label: String, path: Vec<&'a str>, items: &'a [Value] },
+    NamedMap { label: String, path: Vec<&'a str>, items: &'a Mapping },
     Bool { label: String, path: Vec<&'a str>, current: bool },
     String { label: String, path: Vec<&'a str>, current: Option<String> },
     Back,
@@ -87,7 +90,7 @@ impl fmt::Display for NavAction<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Branch { label, .. } => write!(f, "{label}/"),
-            Self::Sequence { label, .. } => f.write_str(label),
+            Self::Sequence { label, .. } | Self::NamedMap { label, .. } => f.write_str(label),
             Self::Bool { label, current, .. } => write!(f, "{label}: {current}"),
             Self::String { label, current, .. } => match current {
                 Some(val) => write!(f, "{label}: {val}"),
@@ -109,15 +112,14 @@ pub(crate) fn create() -> Result<Option<PathBuf>> {
     let non_tty = "config create requires an interactive terminal, use `cozydot config use <preset>` or `cozydot config set` instead";
     ensure!(interactive, non_tty);
 
-    let defaults = parse_yaml(config::DEFAULTS).context("parse bundled defaults")?;
-    let extras = parse_yaml(EXTRAS_YAML).context("parse bundled extras")?;
+    let defaults: Value = yaml_serde::from_str(config::DEFAULTS).context("parse bundled defaults")?;
 
     let select = Select::new("preset:", Profile::all()).with_vim_mode(true).with_help_message(ROOT_HELP);
     let PromptOutcome::Value(profile) = prompt_outcome(select.prompt())? else { return Ok(None) };
     let mut target = config::merged(profile.overlay()?)?;
 
     loop {
-        if !navigate_menu(&[], &defaults, &extras, &mut target)? {
+        if !navigate_menu(&defaults, &mut target)? {
             return Ok(None);
         }
         let yaml = match render_diff(&defaults, &target) {
@@ -137,42 +139,52 @@ pub(crate) fn create() -> Result<Option<PathBuf>> {
 }
 
 // returns `Ok(true)` to continue/finish, `Ok(false)` when the user cancelled with Ctrl-C (or Esc at root)
-fn navigate_menu<'a>(prefix: &[&'a str], defaults_node: &'a Value, extras: &Value, target: &mut Value) -> Result<bool> {
-    let Some(map) = defaults_node.as_mapping() else { return Ok(true) };
-    let title = if prefix.is_empty() { "config:".to_owned() } else { format!("{}:", prefix.join(".")) };
-    let help = if prefix.is_empty() { ROOT_HELP } else { SUBMENU_HELP };
-    let mut cursor = 0;
+fn navigate_menu(defaults_node: &Value, target: &mut Value) -> Result<bool> {
+    let Some(root_map) = defaults_node.as_mapping() else { return Ok(true) };
+    let mut stack = vec![(Vec::new(), root_map, 0)];
 
-    loop {
+    while let Some((prefix, map, cursor)) = stack.last_mut() {
+        let at_root = prefix.is_empty();
+        let title = if at_root { "config:".to_owned() } else { format!("{}:", prefix.join(".")) };
+        let help = if at_root { ROOT_HELP } else { SUBMENU_HELP };
         let mut items = build_menu_entries(prefix, map, target);
-        items.push(if prefix.is_empty() { NavAction::Done } else { NavAction::Back });
-        let start = cursor.min(items.len().saturating_sub(1));
+        items.push(if at_root { NavAction::Done } else { NavAction::Back });
+        let start = (*cursor).min(items.len().saturating_sub(1));
 
         let select = Select::new(&title, items).with_starting_cursor(start).with_page_size(PAGE_SIZE);
         let select = select.with_vim_mode(true).with_help_message(help);
 
         match prompt_outcome(select.raw_prompt())? {
             PromptOutcome::Cancel => return Ok(false),
-            PromptOutcome::Back => return Ok(!prefix.is_empty()),
+            PromptOutcome::Back if at_root => return Ok(false),
+            PromptOutcome::Back => {
+                stack.pop();
+            }
             PromptOutcome::Value(choice) => {
-                cursor = choice.index;
+                *cursor = choice.index;
                 match choice.value {
-                    NavAction::Back | NavAction::Done => return Ok(true),
+                    NavAction::Back | NavAction::Done => {
+                        stack.pop();
+                    }
                     NavAction::Branch { path, node, .. } => {
-                        if !navigate_menu(&path, node, extras, target)? {
-                            return Ok(false);
+                        if let Some(child_map) = node.as_mapping() {
+                            stack.push((path, child_map, 0));
                         }
                     }
                     NavAction::Sequence { path, items, .. } => {
-                        let extra_seq = get_path(extras, &path).and_then(Value::as_sequence);
-                        let extra_items = extra_seq.map_or(&[][..], Vec::as_slice);
                         let label = format!("{}:", path.join("."));
-                        let outcome = if items.iter().chain(extra_items).any(|item| entry_name(item).is_some()) {
-                            prompt_named_entries(&label, items, extra_items, target, &path)?
+                        let outcome = if items.iter().any(|item| entry_name(item).is_some()) {
+                            prompt_named_entries(&label, items, target, &path)?
                         } else {
-                            prompt_and_set_list(&label, items, extra_items, target, &path)?
+                            prompt_list(&label, items, target, &path)?
                         };
                         if matches!(outcome, PromptOutcome::Cancel) {
+                            return Ok(false);
+                        }
+                    }
+                    NavAction::NamedMap { path, items, .. } => {
+                        let label = format!("{}:", path.join("."));
+                        if matches!(prompt_named_map(&label, items, target, &path)?, PromptOutcome::Cancel) {
                             return Ok(false);
                         }
                     }
@@ -189,6 +201,7 @@ fn navigate_menu<'a>(prefix: &[&'a str], defaults_node: &'a Value, extras: &Valu
             }
         }
     }
+    Ok(true)
 }
 
 fn build_menu_entries<'a>(prefix: &[&'a str], map: &'a Mapping, target: &Value) -> Vec<NavAction<'a>> {
@@ -223,6 +236,9 @@ fn collapse_entry<'a>(
                 return Some(NavAction::String { label, path, current });
             }
             Value::Mapping(map) => {
+                if path == ["packages", "linux", "apt", "repos"] {
+                    return Some(NavAction::NamedMap { label, path, items: map });
+                }
                 let children = host_children(map);
                 if children.is_empty() {
                     return None;
@@ -243,26 +259,59 @@ fn collapse_entry<'a>(
 }
 
 fn host_children(map: &Mapping) -> Vec<(&str, &Value)> {
+    let other_os = if cfg!(target_os = "macos") { "linux" } else { "macos" };
     let mut out = Vec::new();
     for (key, value) in map {
         let Some(key_str) = key.as_str() else { continue };
-        if !is_other_os_key(key_str) {
+        if key_str != other_os {
             out.push((key_str, value));
         }
     }
     out
 }
 
+fn prompt_named_map(
+    label: &str,
+    default_items: &Mapping,
+    target: &mut Value,
+    path: &[&str],
+) -> Result<PromptOutcome<()>> {
+    let mut pool = default_items.clone();
+    let current = get_path(target, path).and_then(Value::as_mapping).cloned().unwrap_or_default();
+    for (key, value) in &current {
+        pool.entry(key.clone()).or_insert_with(|| value.clone());
+    }
+    let mut names = Vec::new();
+    let mut checked = Vec::new();
+    for key in pool.keys() {
+        let Some(name) = key.as_str() else { continue };
+        if current.contains_key(key) {
+            checked.push(names.len());
+        }
+        names.push(name.to_owned());
+    }
+    if names.is_empty() {
+        return Ok(PromptOutcome::Value(()));
+    }
+    let chosen = match prompt_multi(label, names, &checked)? {
+        PromptOutcome::Value(values) => values,
+        PromptOutcome::Back => return Ok(PromptOutcome::Back),
+        PromptOutcome::Cancel => return Ok(PromptOutcome::Cancel),
+    };
+    pool.retain(|key, _| key.as_str().is_some_and(|name| chosen.iter().any(|picked| picked == name)));
+    set_path(target, path, Value::Mapping(pool));
+    Ok(PromptOutcome::Value(()))
+}
+
 fn prompt_named_entries(
     label: &str,
     default_items: &[Value],
-    extra_items: &[Value],
     target: &mut Value,
     path: &[&str],
 ) -> Result<PromptOutcome<()>> {
     let mut pool = default_items.to_vec();
     let current = get_path(target, path).and_then(Value::as_sequence).cloned().unwrap_or_default();
-    for entry in extra_items.iter().chain(&current) {
+    for entry in &current {
         let Some(name) = entry_name(entry) else { continue };
         if !pool.iter().any(|item| entry_name(item).as_deref() == Some(name.as_str())) {
             pool.push(entry.clone());
@@ -290,15 +339,9 @@ fn prompt_named_entries(
     Ok(PromptOutcome::Value(()))
 }
 
-fn prompt_and_set_list(
-    label: &str,
-    default_items: &[Value],
-    extra_items: &[Value],
-    target: &mut Value,
-    path: &[&str],
-) -> Result<PromptOutcome<()>> {
+fn prompt_list(label: &str, default_items: &[Value], target: &mut Value, path: &[&str]) -> Result<PromptOutcome<()>> {
     let mut options = Vec::new();
-    for value in default_items.iter().chain(extra_items) {
+    for value in default_items {
         let Some(text) = value.as_str() else { continue };
         if !options.iter().any(|existing| existing == text) {
             options.push(text.to_owned());
@@ -359,15 +402,6 @@ fn prompt_outcome<T>(result: inquire::error::InquireResult<T>) -> Result<PromptO
     }
 }
 
-fn first_comment(yaml: &str) -> Option<&str> {
-    let comment = yaml.lines().next()?.trim().strip_prefix('#')?.trim();
-    if comment.is_empty() { None } else { Some(comment) }
-}
-
-fn is_other_os_key(key: &str) -> bool {
-    if cfg!(target_os = "macos") { key == "linux" } else { key == "macos" }
-}
-
 /// Compute minimal overlay against `defaults`, validate via `Config::from_layers`, & render YAML
 fn render_diff(defaults: &Value, target: &Value) -> Result<String> {
     let diff = diff_value(defaults, target);
@@ -407,10 +441,6 @@ fn diff_value(base: &Value, target: &Value) -> Option<Value> {
         }
         _ => Some(target.clone()),
     }
-}
-
-fn parse_yaml(text: &str) -> Result<Value> {
-    Ok(yaml_serde::from_str(text)?)
 }
 
 fn entry_name(value: &Value) -> Option<String> {

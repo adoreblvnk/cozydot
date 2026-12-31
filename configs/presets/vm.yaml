@@ -3,36 +3,25 @@ packages:
   homebrew:
     formulae:
       - bat
-      - cmake
       - fastfetch
       - fd
       - fzf
-      - gh
       - jq
       - oxfmt
       - oxlint
       - panache
-      - pass
       - sevenzip
-      - shfmt
       - starship
-      - tlrc
       - yq
-    casks: []
+    casks: [git-credential-manager]
   linux:
-    apt:
-      repos:
-        - name: wezterm
-          key_url: https://apt.fury.io/wez/gpg.key
-          key_path: /usr/share/keyrings/wezterm-fury.asc
-          uris: { default: https://apt.fury.io/wez/ }
-          suite: "*"
-          components: ["*"]
-          packages: [wezterm-nightly]
+    apt: { repos: { docker: null, librewolf: null } }
   macos:
-    homebrew: { casks: [bitwarden, git-credential-manager, wezterm@nightly] }
+    homebrew: { casks: [bitwarden, wezterm@nightly] }
 tools: { npm: [] }
 dotfiles:
-  all: [bat, fastfetch, gnupg, starship, wezterm, zed]
+  all: [bat, fastfetch, gnupg, starship, wezterm]
+  linux: [bash, git-linux]
+  macos: [git-macos, zsh]
 skills: []
 programs: null

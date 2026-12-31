@@ -1,8 +1,9 @@
 //! Configure Docker daemon logging in /etc/docker/daemon.json
 
+use std::path::Path;
+
 use anyhow::{Context, Result};
 use serde_json::{Map, Value};
-use std::path::Path;
 
 use crate::operations::host::{self, privileged_file};
 

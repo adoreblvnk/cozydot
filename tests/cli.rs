@@ -36,7 +36,7 @@ fn config_use_writes_preset_without_overwriting() {
     let env = TestEnv::new();
     let config = env.root().join("cozydot/config.yaml");
 
-    for preset in ["cli", "vm", "none"] {
+    for preset in ["cli", "vm", "none", "full"] {
         env.cozydot().args(["config", "use", preset]).assert().success();
         env.cozydot().env("XDG_CURRENT_DESKTOP", "GNOME").arg("check").assert().success();
         fs::remove_file(&config).unwrap();
@@ -166,12 +166,12 @@ exit 0
     );
 
     env.write_config(&MINIMAL_CONFIG.replace(
-        "    apt: {install: [], repos: []}",
+        "    apt: {install: [], repos: null}",
         r#"    apt:
       install:
         - hello
       repos:
-        - name: example
+        example:
           key_url: https://example.com/key.gpg
           key_path: /etc/apt/keyrings/example.gpg
           uris:
@@ -241,13 +241,13 @@ fn apply_adds_repo_for_user_without_gnupg_home() {
     env.mock("curl", &curl);
     let repo = r#"    apt:
       repos:
-        - name: example
+        example:
           key_url: https://example.com/key.asc
           key_path: /etc/apt/keyrings/example.asc
           uris: {default: https://example.com/apt}
           suite: stable
           components: [main]"#;
-    env.write_config(&MINIMAL_CONFIG.replace("    apt: {install: [], repos: []}", repo));
+    env.write_config(&MINIMAL_CONFIG.replace("    apt: {install: [], repos: null}", repo));
     assert!(!env.home().join(".gnupg").exists());
 
     env.cozydot().args(["apply", "packages"]).assert().success();

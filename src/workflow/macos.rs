@@ -1,11 +1,12 @@
 //! macOS-specific apply stages
 
+use anyhow::{Result, ensure};
+
 use crate::{
     config::{Config, MacosDesktop},
     operations::{desktop::macos as macos_defaults, host, packages::homebrew},
     spinner::run,
 };
-use anyhow::{Result, ensure};
 
 pub(super) fn system(config: &Config) -> Result<()> {
     if !config.system.macos.xcode.command_line_tools {

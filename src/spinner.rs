@@ -1,12 +1,13 @@
 //! In-place terminal spinner for step status reporting
 
-use anyhow::{Context, Result};
 use std::{
     io::{IsTerminal, Write, stderr},
     sync::atomic::{AtomicBool, Ordering},
     thread,
     time::Duration,
 };
+
+use anyhow::{Context, Result};
 
 use crate::style::STATUS;
 

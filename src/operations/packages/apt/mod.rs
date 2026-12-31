@@ -1,12 +1,13 @@
 //! Install, purge, upgrade & query Debian/Ubuntu APT packages
 
-use anyhow::Result;
+pub(crate) mod repo;
+
 use std::path::Path;
+
+use anyhow::Result;
 
 use crate::config::AptUpgrade;
 use crate::operations::host::{self, privileged_file};
-
-pub(crate) mod repo;
 
 const AUTO_UPGRADES: &str = "/etc/apt/apt.conf.d/20auto-upgrades";
 

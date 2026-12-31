@@ -1,11 +1,13 @@
 //! Define & validate cozydot config
 
-use crate::platform::{Arch, DesktopKind, Distro, Platform, PlatformIdentity};
+use std::{collections::BTreeMap, fs, io, path::Path};
+
 use anyhow::{Context, Result, bail, ensure};
 use regex::Regex;
 use serde::Deserialize;
-use std::{collections::BTreeMap, fs, io, path::Path};
 use yaml_serde::Value;
+
+use crate::platform::{Arch, DesktopKind, Distro, Platform, PlatformIdentity};
 
 /// Bundled default values merged under `config.yaml`
 pub const DEFAULTS: &str = include_str!("../configs/config.yaml");
@@ -18,9 +20,9 @@ pub struct Config {
     pub tools: Tools,
     pub fonts: Fonts,
     pub dotfiles: Dotfiles,
-    pub skills: Vec<String>,
     pub programs: Programs,
     pub desktop: Option<Desktop>,
+    pub skills: Vec<String>,
 }
 
 impl Config {
@@ -112,6 +114,15 @@ pub fn merged(user: Value) -> Result<Value> {
         merge(&mut base, user);
     }
     Ok(base)
+}
+
+pub fn select_distro_uri(uris: &BTreeMap<DistroKey, String>, identity: PlatformIdentity) -> Option<&str> {
+    let PlatformIdentity::Linux { distro } = identity else { return None };
+    let distro_key = match distro {
+        Distro::Ubuntu => DistroKey::Ubuntu,
+        Distro::Debian => DistroKey::Debian,
+    };
+    uris.get(&distro_key).or_else(|| uris.get(&DistroKey::Default)).map(String::as_str)
 }
 
 // layer user config over defaults: maps merge per key, `null` removes the key & any other value replaces it
@@ -222,21 +233,20 @@ impl LinuxPackages {
 #[serde(deny_unknown_fields, default)]
 pub struct AptPackages {
     pub install: Vec<String>,
-    pub repos: Vec<AptRepoConfig>,
+    pub repos: BTreeMap<String, AptRepoConfig>,
     pub update: Option<AptUpgrade>,
 }
 
 impl AptPackages {
     fn validate(&self) -> Result<()> {
-        for (index, repo) in self.repos.iter().enumerate() {
-            repo.validate(index)?;
-            let prefix = format!("packages.linux.apt.repos[{index}]");
-            if self.repos[..index].iter().any(|earlier| earlier.name == repo.name) {
-                bail!("{prefix}.name: duplicate repo name {:?}", repo.name);
-            }
-            if self.repos[..index].iter().any(|earlier| earlier.key_path == repo.key_path) {
+        let mut seen_key_paths: Vec<&str> = Vec::new();
+        for (name, repo) in &self.repos {
+            repo.validate(name)?;
+            let prefix = format!("packages.linux.apt.repos.{name}");
+            if seen_key_paths.contains(&repo.key_path.as_str()) {
                 bail!("{prefix}.key_path: destination {:?} collides with an earlier repo", repo.key_path);
             }
+            seen_key_paths.push(&repo.key_path);
         }
         Ok(())
     }
@@ -265,19 +275,9 @@ pub enum DistroKey {
     Debian,
 }
 
-pub fn select_distro_uri(uris: &BTreeMap<DistroKey, String>, identity: PlatformIdentity) -> Option<&str> {
-    let PlatformIdentity::Linux { distro } = identity else { return None };
-    let distro_key = match distro {
-        Distro::Ubuntu => DistroKey::Ubuntu,
-        Distro::Debian => DistroKey::Debian,
-    };
-    uris.get(&distro_key).or_else(|| uris.get(&DistroKey::Default)).map(String::as_str)
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AptRepoConfig {
-    pub name: String,
     pub key_url: String,
     pub key_path: String,
     pub uris: BTreeMap<DistroKey, String>,
@@ -291,9 +291,9 @@ pub struct AptRepoConfig {
 }
 
 impl AptRepoConfig {
-    fn validate(&self, index: usize) -> Result<()> {
-        let path = format!("packages.linux.apt.repos[{index}]");
-        validate_definition_name(&self.name, &format!("{path}.name"))?;
+    fn validate(&self, name: &str) -> Result<()> {
+        let path = format!("packages.linux.apt.repos.{name}");
+        validate_definition_name(name, &path)?;
         ensure!(!self.uris.is_empty(), "{path}.uris: must be a non-empty mapping");
         ensure!(!self.key_url.chars().any(char::is_control), "{path}.key_url: must contain no control characters");
         // limit privileged writes to direct children of APT keyring directories
@@ -513,15 +513,7 @@ pub struct Gnome {
 
 impl Gnome {
     pub(crate) fn has_intent(&self) -> bool {
-        self.button_layout.is_some()
-            || self.center_new_windows.is_some()
-            || self.dash_to_dock
-            || !self.extensions.is_empty()
-            || self.files.is_some()
-            || self.idle.is_some()
-            || self.keyboard.is_some()
-            || self.rounded_window_corners
-            || self.terminal.is_some()
+        *self != Self::default()
     }
 }
 

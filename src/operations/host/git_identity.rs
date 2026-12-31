@@ -1,12 +1,14 @@
 //! Hint at a missing git identity & disable signing when no gpg key exists
 
+use std::fs;
+
+use anyhow::{Context, Result};
+
 use crate::{
     operations::host::{self, has_executable_on_path},
     paths,
     style::WARNING,
 };
-use anyhow::{Context, Result};
-use std::fs;
 
 /// Print a hint when git has no user.email & turn off signing once when gpg has no secret key
 /// Failures only warn

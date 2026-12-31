@@ -9,7 +9,7 @@ pub const MINIMAL_CONFIG: &str = r#"system: null
 packages:
   homebrew: {formulae: [], casks: []}
   linux:
-    apt: {install: [], repos: []}
+    apt: {install: [], repos: null}
     flatpak: {apps: []}
     binaries: []
   macos:

@@ -1,12 +1,14 @@
 //! Apply macOS defaults for appearance, Dock, Finder, keyboard & trackpad
 
+use std::{fs, path::PathBuf};
+
+use anyhow::{Context, Result};
+
 use crate::{
     config::{Dock, Finder, MacosDesktop, Theme},
     operations::host,
     paths,
 };
-use anyhow::{Context, Result};
-use std::{fs, path::PathBuf};
 
 pub(crate) fn write_defaults(theme: Option<Theme>, desktop: Option<&MacosDesktop>) -> Result<()> {
     let mut restart_dock = false;

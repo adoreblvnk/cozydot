@@ -1,16 +1,16 @@
 //! Add signed 3rd-party APT repositories & Debian non-free components
 
-use crate::config::AptRepoConfig;
-use crate::operations::host::{self, privileged_file, temp_path};
-use crate::platform::Arch;
-use anyhow::{Context, Result, ensure};
 use std::{
     ffi::OsStr,
     fs,
     path::{Path, PathBuf},
 };
 
-const SOURCES_DIR: &str = "/etc/apt/sources.list.d";
+use anyhow::{Context, Result, ensure};
+
+use crate::config::AptRepoConfig;
+use crate::operations::host::{self, privileged_file, temp_path};
+use crate::platform::Arch;
 
 pub struct AptRepo {
     key_url: String,
@@ -23,7 +23,7 @@ pub struct AptRepo {
 }
 
 impl AptRepo {
-    pub fn new(config: &AptRepoConfig, source_uri: String, suite: String, arch: Arch) -> Self {
+    pub fn new(name: &str, config: &AptRepoConfig, source_uri: String, suite: String, arch: Arch) -> Self {
         Self {
             key_url: config.key_url.clone(),
             source_uri,
@@ -31,7 +31,7 @@ impl AptRepo {
             suite,
             components: config.components.clone(),
             key_path: PathBuf::from(&config.key_path),
-            source_list_path: PathBuf::from(format!("{SOURCES_DIR}/{}.sources", config.name)),
+            source_list_path: PathBuf::from(format!("/etc/apt/sources.list.d/{name}.sources")),
         }
     }
     pub fn render_source(&self) -> String {

@@ -1,5 +1,11 @@
 //! Subprocess runners, curl wrapper & executable checks
 
+pub(crate) mod git_identity;
+pub(crate) mod privileged_file;
+pub(crate) mod shell;
+pub(crate) mod snapd;
+pub(crate) mod users;
+
 use std::{
     ffi::{OsStr, OsString},
     fs,
@@ -14,26 +20,13 @@ use anyhow::{Context, Result, bail, ensure};
 
 use crate::style::STATUS;
 
-pub(crate) mod git_identity;
-pub(crate) mod privileged_file;
-pub(crate) mod shell;
-pub(crate) mod users;
-
-pub(crate) fn output<I, S>(program: &str, args: I) -> Result<Output>
-where
-    I: IntoIterator<Item = S>,
-    S: AsRef<OsStr>,
-{
+pub(crate) fn output(program: &str, args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Output> {
     let mut command = Command::new(program);
     command.args(args);
     command.output().with_context(|| format!("start command {command:?}"))
 }
 
-pub(crate) fn run<I, S>(label: &str, program: &str, args: I) -> Result<Output>
-where
-    I: IntoIterator<Item = S>,
-    S: AsRef<OsStr>,
-{
+pub(crate) fn run(label: &str, program: &str, args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Output> {
     let output = output(program, args)?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -58,11 +51,7 @@ pub(crate) fn require_cli(label: &str, program: &str) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn curl<I, S>(label: &str, url: &str, args: I) -> Result<Output>
-where
-    I: IntoIterator<Item = S>,
-    S: AsRef<OsStr>,
-{
+pub(crate) fn curl(label: &str, url: &str, args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Output> {
     let options = ["--location", "--fail", "--silent", "--show-error", "--retry", "3", "--retry-all-errors"];
     let mut curl_args = options.map(OsString::from).to_vec();
     for arg in args {
@@ -75,17 +64,14 @@ where
 
 pub(crate) fn has_executable_on_path(name: &str) -> bool {
     let Some(path) = std::env::var_os("PATH") else { return false };
-    std::env::split_paths(&path).any(|dir| is_executable(&dir.join(name)))
+    // follow symlinks so symlinked executables on PATH count
+    let is_exec = |p: &Path| fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
+    std::env::split_paths(&path).any(|dir| is_exec(&dir.join(name)))
 }
 
 pub(crate) fn temp_path(stem: &str, suffix: &str) -> Result<tempfile::TempPath> {
     let file = tempfile::Builder::new().prefix(stem).suffix(suffix).tempfile().context("create temporary file")?;
     Ok(file.into_temp_path())
-}
-
-// check whether `path` is runnable, allowing symlinks (used for PATH lookups)
-pub(crate) fn is_executable(path: &Path) -> bool {
-    fs::metadata(path).is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
 }
 
 // managed installers must publish a real executable rather than a symlink

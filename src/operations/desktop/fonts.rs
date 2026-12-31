@@ -1,7 +1,8 @@
 //! Download Nerd Font archives & refresh the Linux font cache
 
-use anyhow::{Context, Result, bail};
 use std::fs;
+
+use anyhow::{Context, Result, bail};
 
 use super::super::host::{self, temp_path};
 use crate::{paths, style::WARNING};

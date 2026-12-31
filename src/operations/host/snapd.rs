@@ -1,7 +1,8 @@
 //! Enable / completely remove Ubuntu snapd & pin it off
 
-use anyhow::{Context, Result};
 use std::path::Path;
+
+use anyhow::{Context, Result};
 
 use crate::operations::host::{self, privileged_file};
 use crate::operations::packages::apt;
@@ -20,10 +21,7 @@ pub(crate) fn set_enabled(enabled: bool) -> Result<()> {
     let output = host::output("snap", ["list"])?;
     if output.status.success() {
         let output = std::str::from_utf8(&output.stdout).context("snap list returned non-UTF-8 output")?;
-        let mut names = Vec::new();
-        for line in output.lines().skip(1) {
-            names.push(line.split_ascii_whitespace().next().unwrap_or_default());
-        }
+        let mut names: Vec<&str> = output.lines().skip(1).filter_map(|l| l.split_ascii_whitespace().next()).collect();
         // sort snaps so snapd, bare & core are last
         names.sort_by_key(|name| matches!(*name, "snapd" | "bare") || name.starts_with("core"));
         for name in names {

@@ -1,5 +1,9 @@
 //! Self-update & configured software update workflow
 
+use std::{os::unix::process::CommandExt, process::Command};
+
+use anyhow::{Context, Result};
+
 use super::{dotfiles, linux};
 use crate::{
     config::{Config, Tools},
@@ -13,8 +17,6 @@ use crate::{
     platform::{Arch, Platform, PlatformIdentity},
     spinner::run,
 };
-use anyhow::{Context, Result};
-use std::{os::unix::process::CommandExt, process::Command};
 
 // set by `update` when it re-runs itself after installing a new binary
 const SELF_UPDATED: &str = "COZYDOT_SELF_UPDATED";
@@ -23,15 +25,25 @@ const SELF_UPDATED: &str = "COZYDOT_SELF_UPDATED";
 pub fn update(config: &Config, platform: &Platform) -> Result<()> {
     crate::paths::home()?;
     // replace this process with the new binary so its built-in dotfiles & update logic run immediately
-    if std::env::var_os(SELF_UPDATED).is_none() && self_update()? {
+    if std::env::var_os(SELF_UPDATED).is_none() && self_update::run()? {
         let mut command = Command::new(std::env::current_exe()?);
         command.args(std::env::args_os().skip(1));
         command.env(SELF_UPDATED, "1");
         return Err(command.exec()).context("run updated cozydot");
     }
     match platform.identity {
-        PlatformIdentity::Macos => macos_update(config)?,
+        PlatformIdentity::Macos => {
+            if config.packages.homebrew.update || (config.tools.update && config.tools.go.is_some()) {
+                host::validate_sudo("macOS sudo access")?;
+            }
+        }
         PlatformIdentity::Linux { .. } => linux_update(config)?,
+    }
+    if config.packages.homebrew.update {
+        if !homebrew::is_installed()? {
+            run("Installing", "Homebrew", homebrew::install)?;
+        }
+        run("Updating", "Homebrew packages", || homebrew::update_and_upgrade(true, true))?;
     }
     if config.tools.update {
         update_tools(&config.tools, platform.arch)?;
@@ -65,25 +77,6 @@ fn linux_update(config: &Config) -> Result<()> {
     if flatpak {
         run("Updating", "Flatpak apps", flatpak::update)?;
     }
-    if homebrew_update {
-        if !homebrew::is_installed()? {
-            run("Installing", "Homebrew", homebrew::install)?;
-        }
-        run("Updating", "Homebrew packages", || homebrew::update_and_upgrade(true, true))?;
-    }
-    Ok(())
-}
-
-fn macos_update(config: &Config) -> Result<()> {
-    if config.packages.homebrew.update || (config.tools.update && config.tools.go.is_some()) {
-        host::validate_sudo("macOS sudo access")?;
-    }
-    if config.packages.homebrew.update {
-        if !homebrew::is_installed()? {
-            run("Installing", "Homebrew", homebrew::install)?;
-        }
-        run("Updating", "Homebrew packages", || homebrew::update_and_upgrade(true, true))?;
-    }
     Ok(())
 }
 
@@ -93,25 +86,24 @@ fn update_tools(tools: &Tools, arch: Arch) -> Result<()> {
         if !rustup::is_installed()? {
             run("Installing", "Rust toolchain", || rustup::install(selector))?;
         } else {
-            run("Updating", "Rust toolchains", rustup::update_toolchains)?;
+            run("Updating", "Rust toolchains", rustup::update)?;
         }
     }
     if let Some(selector) = tools.node.as_deref() {
-        if !fnm::is_installed()? {
+        let installed = fnm::is_installed()?;
+        if !installed {
             run("Installing", "fnm", fnm::install)?;
-            run("Installing", "Node.js", || fnm::install_version(selector))?;
-        } else {
-            run("Updating", "Node.js", || fnm::install_version(selector))?;
         }
+        run(if installed { "Updating" } else { "Installing" }, "Node.js", || fnm::install_version(selector))?;
     }
     if tools.python.is_some() {
         if !uv::is_installed()? {
             run("Installing", "uv", uv::install)?;
         }
-        run("Upgrading", "Python", uv::upgrade_py)?;
+        run("Upgrading", "Python", uv::upgrade_python)?;
     }
     if tools.go.as_deref() == Some("latest") && !go::is_installed("latest", arch)? {
-        run("Updating", "Go toolchain", || go::update_toolchain("latest", arch))?;
+        run("Updating", "Go toolchain", || go::update("latest", arch))?;
     }
     if !tools.npm.is_empty() && fnm::is_installed()? {
         run("Updating", "npm packages", npm::update)?;

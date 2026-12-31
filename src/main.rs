@@ -1,10 +1,5 @@
 //! Provision Linux & macOS from one config
 
-use anyhow::Result;
-use clap::{CommandFactory, Parser, Subcommand};
-
-use crate::style::ERROR;
-
 mod bundle;
 mod config;
 mod config_create;
@@ -16,6 +11,11 @@ mod spinner;
 mod stage;
 mod style;
 mod workflow;
+
+use anyhow::Result;
+use clap::{CommandFactory, Parser, Subcommand};
+
+use crate::style::ERROR;
 
 #[derive(Debug, Parser)]
 #[command(name = "cozydot", version, about = "Declarative system setup & dotfile manager for Linux & macOS")]
@@ -121,7 +121,7 @@ fn run() -> Result<()> {
             let host = ActiveHost::load()?;
             workflow::unlink(&host.config, &host.platform, &packages)?;
         }
-        Command::Update { self_only: true } => _ = operations::self_update()?,
+        Command::Update { self_only: true } => _ = operations::self_update::run()?,
         Command::Update { self_only: false } => {
             let host = ActiveHost::load()?;
             workflow::update(&host.config, &host.platform)?;
@@ -131,12 +131,12 @@ fn run() -> Result<()> {
                 println!("Wrote {}", path.display());
             }
         }
-        Command::Config(ConfigCommand::Use { preset }) => println!("Wrote {}", bundle::use_preset(preset)?.display()),
         Command::Config(ConfigCommand::Get { key }) => print!("{}", config_edit::get(key.as_deref())?),
         Command::Config(ConfigCommand::Set { key, value }) => {
             config_edit::set(&key, &value)?;
             println!("Wrote {}", paths::config_path()?.display());
         }
+        Command::Config(ConfigCommand::Use { preset }) => println!("Wrote {}", bundle::use_preset(preset)?.display()),
     }
     Ok(())
 }

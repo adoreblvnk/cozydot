@@ -1,14 +1,12 @@
 //! Add Flathub & install / update user Flatpak apps
 
-use crate::operations::host;
 use anyhow::Result;
 
-const FLATHUB_NAME: &str = "flathub";
-const FLATHUB_REPO_URL: &str = "https://dl.flathub.org/repo/flathub.flatpakrepo";
+use crate::operations::host;
 
 pub fn add_flathub_remote() -> Result<()> {
-    let args = ["--user", "remote-add", "--if-not-exists", FLATHUB_NAME, FLATHUB_REPO_URL];
-    host::run("Flathub remote add", "flatpak", args)?;
+    let url = "https://dl.flathub.org/repo/flathub.flatpakrepo";
+    host::run("Flathub remote add", "flatpak", ["--user", "remote-add", "--if-not-exists", "flathub", url])?;
     Ok(())
 }
 

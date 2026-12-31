@@ -1,11 +1,11 @@
 //! Add the current user to Linux system groups (sudo, docker, libvirt)
 
-use anyhow::{Result, bail};
+use anyhow::{Result, ensure};
 
 use super::{run, stdout_line};
 
 pub(crate) fn ensure_in_group(label: &str, group: &str) -> Result<()> {
-    let username = get_effective_username()?;
+    let username = effective_username()?;
     let groups = run(&format!("{label} group membership query"), "id", ["-nG", "--", &username])?;
     if stdout_line(&groups.stdout, "id -nG")?.split_ascii_whitespace().any(|current| current == group) {
         return Ok(());
@@ -15,19 +15,13 @@ pub(crate) fn ensure_in_group(label: &str, group: &str) -> Result<()> {
     Ok(())
 }
 
-fn get_effective_username() -> Result<String> {
+fn effective_username() -> Result<String> {
     // use effective UID from NSS instead of user-controlled env vars
     let uid = rustix::process::geteuid().as_raw();
     let output = run("effective user query", "getent", ["passwd", &uid.to_string()])?;
     let record = stdout_line(&output.stdout, "getent passwd")?;
-    let mut fields = record.split(':');
-    let username = fields.next().unwrap_or_default();
-    if username.is_empty()
-        || fields.next().is_none()
-        || fields.next().and_then(|field| field.parse::<u32>().ok()) != Some(uid)
-        || fields.count() != 4
-    {
-        bail!("getent passwd returned a malformed effective-user record");
-    }
-    Ok(username.to_owned())
+    let fields: Vec<&str> = record.split(':').collect();
+    let valid = fields.len() == 7 && !fields[0].is_empty() && fields[2].parse::<u32>().ok() == Some(uid);
+    ensure!(valid, "getent passwd returned a malformed effective-user record");
+    Ok(fields[0].to_owned())
 }

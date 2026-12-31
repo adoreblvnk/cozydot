@@ -30,18 +30,20 @@ impl Platform {
             });
         }
         let os = OsRelease::open().context("read os-release")?;
-        let distro = Distro::from_os_release(os.id())?;
+        let distro = match os.id() {
+            "ubuntu" => Distro::Ubuntu,
+            "debian" => Distro::Debian,
+            other => bail!("unsupported distro {other:?}, supported distros: Debian, Ubuntu"),
+        };
         let distro_codename = os.version_codename().unwrap_or_default().to_owned();
         if distro == Distro::Debian && !["trixie", "forky"].contains(&distro_codename.as_str()) {
             bail!("unsupported Debian release {distro_codename:?}, supported releases are trixie & newer");
         }
         // TODO: check minimum supported Ubuntu release version
-        Ok(Self {
-            identity: PlatformIdentity::Linux { distro },
-            distro_codename,
-            desktop: DesktopKind::from_environment(&std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default()),
-            arch,
-        })
+        // XDG_CURRENT_DESKTOP may be vendor-prefixed / hold multiple desktop names
+        let is_gnome = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|v| v.to_ascii_lowercase().contains("gnome"));
+        let desktop = if is_gnome { DesktopKind::Gnome } else { DesktopKind::None };
+        Ok(Self { identity: PlatformIdentity::Linux { distro }, distro_codename, desktop, arch })
     }
 }
 
@@ -49,16 +51,6 @@ impl Platform {
 pub enum Distro {
     Ubuntu,
     Debian,
-}
-
-impl Distro {
-    fn from_os_release(value: &str) -> Result<Self> {
-        match value {
-            "ubuntu" => Ok(Self::Ubuntu),
-            "debian" => Ok(Self::Debian),
-            _ => bail!("unsupported distro {value:?}, supported distros: Debian, Ubuntu"),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,11 +66,6 @@ pub enum DesktopKind {
 }
 
 impl DesktopKind {
-    fn from_environment(value: &str) -> Self {
-        // XDG_CURRENT_DESKTOP may be vendor-prefixed / hold multiple desktop names
-        if value.to_ascii_lowercase().contains("gnome") { Self::Gnome } else { Self::None }
-    }
-
     pub fn as_str(self) -> &'static str {
         match self {
             Self::None => "none",

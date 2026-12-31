@@ -1,10 +1,11 @@
 //! Update the cozydot binary from GitHub Releases
 
-use crate::style::STATUS;
 use anyhow::Result;
 
+use crate::style::STATUS;
+
 /// Install the latest release
-pub(crate) fn self_update() -> Result<bool> {
+pub(crate) fn run() -> Result<bool> {
     let mut builder = self_update::backends::github::Update::configure();
     builder.repo_owner("adoreblvnk");
     builder.repo_name("cozydot");

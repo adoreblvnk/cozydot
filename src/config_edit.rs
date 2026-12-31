@@ -1,15 +1,17 @@
 //! Read & patch keys in config.yaml
 
+use std::path::Path;
+
+use anyhow::{Context, Result, ensure};
+use yaml_serde::{Mapping, Value};
+use yamlpatch::{Op, Patch};
+use yamlpath::{Document, Route};
+
 use crate::{
     bundle,
     config::{self, Config},
     paths,
 };
-use anyhow::{Context, Result, ensure};
-use std::path::Path;
-use yaml_serde::{Mapping, Value};
-use yamlpatch::{Op, Patch};
-use yamlpath::{Document, Route};
 
 /// Current config as YAML / the value at `key`
 pub(crate) fn get(key: Option<&str>) -> Result<String> {
@@ -31,9 +33,9 @@ pub(crate) fn set(key: &str, value: &str) -> Result<()> {
     ensure!(keys.iter().all(|p| !p.is_empty()), "invalid key `{key}`, expected a key such as `dotfiles.replace`");
     let value: Value = yaml_serde::from_str(value).with_context(|| format!("parse value for `{key}`"))?;
     let path = paths::config_path()?;
+    let parse_ctx = || format!("parse {}", path.display());
     let text = config::read_user_text(&path)?;
-    let parsed = text.as_deref().map(yaml_serde::from_str::<Value>).transpose();
-    let user = parsed.with_context(|| format!("parse {}", path.display()))?;
+    let user = text.as_deref().map(yaml_serde::from_str::<Value>).transpose().with_context(parse_ctx)?;
     let patched = match (text, user) {
         (Some(text), Some(user)) if !user.is_null() => {
             ensure!(user.is_mapping(), "{}: expected a mapping at the top level", path.display());
@@ -49,11 +51,10 @@ pub(crate) fn set(key: &str, value: &str) -> Result<()> {
             } else if depth > 0 && !node.is_mapping() {
                 (&keys[..depth], Op::Replace(nested(&keys[depth..], value)))
             } else {
-                let added = nested(&keys[depth + 1..], value);
-                (&keys[..depth], Op::Add { key: keys[depth].to_owned(), value: added })
+                (&keys[..depth], Op::Add { key: keys[depth].to_owned(), value: nested(&keys[depth + 1..], value) })
             };
             let route = Route::from(route.iter().map(|&part| part.into()).collect::<Vec<_>>());
-            let document = Document::new(text).with_context(|| format!("parse {}", path.display()))?;
+            let document = Document::new(text).with_context(parse_ctx)?;
             let patch = Patch { route, operation };
             let patched = yamlpatch::apply_yaml_patches(&document, &[patch]);
             patched.with_context(|| format!("patch `{key}` in {}", path.display()))?.source().to_owned()

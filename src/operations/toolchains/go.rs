@@ -26,7 +26,7 @@ pub(crate) fn is_installed(selector: &str, arch: Arch) -> Result<bool> {
     Ok(std::str::from_utf8(&output.stdout).unwrap_or("").trim() == expected)
 }
 
-pub(crate) fn install_toolchain(selector: &str, arch: Arch) -> Result<()> {
+pub(crate) fn install(selector: &str, arch: Arch) -> Result<()> {
     let target_os = if cfg!(target_os = "macos") { "darwin" } else { "linux" };
     let latest = if selector == "latest" { Some(latest_version()?) } else { None };
     let version = latest.as_deref().unwrap_or(selector);
@@ -40,14 +40,14 @@ pub(crate) fn install_toolchain(selector: &str, arch: Arch) -> Result<()> {
     append_profile(GO_PATH_INIT)
 }
 
-pub(crate) fn update_toolchain(selector: &str, arch: Arch) -> Result<()> {
+pub(crate) fn update(selector: &str, arch: Arch) -> Result<()> {
     if selector != "latest" {
         anstream::eprintln!(
             "{WARNING}warning:{WARNING:#} skipping Go update because tools.go is pinned to an exact version"
         );
         return Ok(());
     }
-    install_toolchain(selector, arch)
+    install(selector, arch)
 }
 
 fn latest_version() -> Result<String> {
