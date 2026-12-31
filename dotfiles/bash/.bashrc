@@ -5,6 +5,7 @@
 case $- in *i*) ;; *) return ;; esac # if not running interactively, don't do anything
 
 # don't put duplicate lines or lines starting with space in the history. see bash(1) for more options
+# note: wezterm.sh runs __bp_adjust_histcontrol(), rewriting ignoreboth to ignoredups: (drops ignorespace)
 HISTCONTROL=ignoreboth
 
 shopt -s histappend # append to the history file, don't overwrite it
@@ -44,6 +45,7 @@ fi
 
 # force GPG to use pinentry (console) to prompt for passwords instead of a window as per `man gpg-agent`
 export GPG_TTY=$(tty)
+export PINENTRY_USER_DATA=USE_TTY=1
 
 # WSL: add Win user folder as env var
 if [[ -n $WSL_DISTRO_NAME ]]; then export WIN="/mnt/c/Users/$USER"; fi

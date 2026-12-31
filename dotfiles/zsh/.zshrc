@@ -25,6 +25,7 @@ zstyle ':completion:*' list-colors ''
 
 # force GPG to use pinentry (console) to prompt for passwords instead of a window as per `man gpg-agent`
 export GPG_TTY=$(tty)
+export PINENTRY_USER_DATA=USE_TTY=1
 
 # Toolchains
 FNM_PATH=~/.local/share/fnm
@@ -34,9 +35,8 @@ if [[ -d "$FNM_PATH" ]]; then
 fi
 
 # uv
-# sanitize apostrophes https://github.com/clap-rs/clap/issues/1596
 if command -v uv &>/dev/null; then eval "$(uv generate-shell-completion zsh)"; fi
-if command -v uvx &>/dev/null; then eval "$(uvx --generate-shell-completion zsh | sed "s/Don't/Dont/g")"; fi
+if command -v uvx &>/dev/null; then eval "$(uvx --generate-shell-completion zsh)"; fi
 
 # Aliases
 alias c=clear
@@ -64,7 +64,7 @@ fi
 if [[ -f ~/.config/wezterm.sh ]]; then source ~/.config/wezterm.sh; fi
 
 # Set up fzf key bindings and fuzzy completion
-if command -v fzf &>/dev/null; then eval "$(fzf --zsh)"; fi
+if command -v fzf &>/dev/null; then source <(fzf --zsh); fi
 
 if command -v yazi &>/dev/null; then
   # https://yazi-rs.github.io/docs/quick-start#shell-wrapper
@@ -89,11 +89,13 @@ if command -v fastfetch &>/dev/null; then fastfetch; fi
 
 # Plugins
 if command -v brew &>/dev/null; then
+  _brew_prefix="${HOMEBREW_PREFIX:-$(brew --prefix)}"
   # must be sourced after completion & other plugins
-  if [[ -f "$HOMEBREW_PREFIX/share/zsh-autosuggestions/zsh-autosuggestions.zsh" ]]; then
-    source "$HOMEBREW_PREFIX/share/zsh-autosuggestions/zsh-autosuggestions.zsh"
+  if [[ -f "$_brew_prefix/share/zsh-autosuggestions/zsh-autosuggestions.zsh" ]]; then
+    source "$_brew_prefix/share/zsh-autosuggestions/zsh-autosuggestions.zsh"
   fi
-  if [[ -f "$HOMEBREW_PREFIX/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh" ]]; then
-    source "$HOMEBREW_PREFIX/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
+  if [[ -f "$_brew_prefix/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh" ]]; then
+    source "$_brew_prefix/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
   fi
+  unset _brew_prefix
 fi

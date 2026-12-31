@@ -1,3 +1,5 @@
+# source: https://github.com/can1357/oh-my-pi
+# version: omp 19.8.14
 providers:
   groq:
     baseUrl: https://api.groq.com/openai/v1

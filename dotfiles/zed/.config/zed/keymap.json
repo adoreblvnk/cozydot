@@ -1,5 +1,5 @@
-// source: https://github.com/zed-industries/zed/blob/main/assets/keymaps/default.json
-// version: zed 1.30.2
+// source: https://github.com/zed-industries/zed/tree/main/assets/keymaps
+// version: zed 1.33.0
 [
   {
     "context": "Workspace",

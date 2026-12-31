@@ -1,5 +1,5 @@
 # source: PI_CODING_AGENT_DIR="$(mktemp -d)" omp config list --json | yq -p json '.[] | select(.value != null) as $i ireduce ({}; setpath($i | key | split("."); $i.value))'
-# version: omp 19.4.1
+# version: omp 19.8.14
 # notes:
 #   - set modelRoles for your configured providers
 modelRoles:
@@ -21,9 +21,6 @@ recap:
 providers:
   cacheWarming: streaming
 defaultThinkingLevel: auto
-model:
-  toolCallLoopGuard:
-    exemptTools: [wait]
 retry:
   waitForUsageReset: true
 telemetry:
@@ -34,8 +31,6 @@ autolearn:
   enabled: true
 mnemopi:
   scoping: per-project-tagged
-  autoRecall: true
-  autoRetain: true
 dev:
   autoqaConsent: denied
 eval:
