@@ -90,9 +90,13 @@ config.colors = {
 local title_min_width = 22 -- 24 with padding
 local title_max_width = 30 -- 32 with padding
 wezterm.on('format-tab-title', function(tab)
-  local title = tab.tab_title
-  if not title or #title == 0 then
-    title = tab.active_pane.title
+  local title = (tab.tab_title or ''):match('^%s*(.-)%s*$')
+  if title == '' then
+    title = (tab.active_pane.title or ''):match('^%s*(.-)%s*$')
+  end
+  -- fall back to the running process name if empty
+  if title == '' then
+    title = (tab.active_pane.foreground_process_name or ''):gsub('.*[/\\]', '')
   end
   local width = wezterm.column_width(title)
   if width > title_max_width then

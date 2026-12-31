@@ -8,10 +8,11 @@ use crate::{
         desktop::gnome,
         host::{self, snapd, users},
         integrations::docker,
-        packages::{appimage, apt, binary, flatpak, homebrew},
+        packages::{appimage, apt, binary, flatpak},
     },
     platform::{Arch, Distro, Platform, PlatformIdentity},
     spinner::run,
+    workflow::homebrew,
 };
 
 const APT_PREREQS: [&str; 10] = [
@@ -104,23 +105,12 @@ pub(super) fn packages(config: &Config, platform: &Platform) -> Result<()> {
             run("Installing", &format!("{} binary package", package.name), || binary::install(package, url))?;
         }
     }
-    let mut formulae = config.packages.homebrew.formulae.clone();
-    formulae.extend_from_slice(&config.packages.linux.homebrew.formulae);
-    let mut casks = config.packages.homebrew.casks.clone();
-    casks.extend_from_slice(&config.packages.linux.homebrew.casks);
     // Homebrew on Linux installs GUI casks as AppImages in ~/Applications without .desktop files,
     // so start appimaged to register them in the desktop launcher
-    if !casks.is_empty() {
+    if !config.packages.homebrew.casks.is_empty() || !config.packages.linux.homebrew.casks.is_empty() {
         run("Installing", "appimaged", || appimage::install_daemon(platform.arch))?;
     }
-    if !formulae.is_empty() || !casks.is_empty() {
-        if !homebrew::is_installed()? {
-            run("Installing", "Homebrew", homebrew::install)?;
-        }
-        if homebrew::any_missing(&formulae, &casks)? {
-            run("Installing", "Homebrew packages", || homebrew::install_packages(&formulae, &casks))?;
-        }
-    }
+    homebrew::apply(&config.packages.homebrew, &config.packages.linux.homebrew, false)?;
     Ok(())
 }
 

@@ -10,7 +10,7 @@ use crate::{
     operations::{
         desktop::fonts,
         host,
-        packages::{apt, flatpak, homebrew, npm},
+        packages::{apt, flatpak, homebrew},
         self_update,
         toolchains::{bun, go, rustup, uv},
     },
@@ -89,11 +89,14 @@ fn update_tools(tools: &Tools, arch: Arch) -> Result<()> {
             run("Updating", "Rust toolchains", rustup::update)?;
         }
     }
-    if let Some(selector) = tools.bun.as_deref() {
-        if !bun::is_installed()? {
-            run("Installing", "Bun", || bun::install(selector))?;
+    if tools.bun {
+        if bun::find_executable()?.is_none() {
+            run("Installing", "Bun", bun::install)?;
         } else {
-            run("Updating", "Bun", || bun::update(selector))?;
+            run("Updating", "Bun", bun::update)?;
+        }
+        if !tools.bun_pkg.is_empty() {
+            run("Updating", "Bun packages", bun::update_packages)?;
         }
     }
     if tools.python.is_some() {
@@ -104,9 +107,6 @@ fn update_tools(tools: &Tools, arch: Arch) -> Result<()> {
     }
     if tools.go.as_deref() == Some("latest") && !go::is_installed("latest", arch)? {
         run("Updating", "Go toolchain", || go::update("latest", arch))?;
-    }
-    if !tools.npm.is_empty() && bun::is_installed()? {
-        run("Updating", "npm packages", npm::update)?;
     }
     Ok(())
 }

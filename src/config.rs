@@ -53,15 +53,11 @@ impl Config {
         self.packages.linux.validate()?;
 
         // tools
-        if let Some(bun) = self.tools.bun.as_deref() {
-            let is_semver = semver::Version::parse(bun).is_ok_and(|v| v.pre.is_empty() && v.build.is_empty());
-            ensure!(bun == "latest" || is_semver, "tools.bun: expected `latest` or an exact version such as `1.5.0`");
-        }
         if let Some(go) = self.tools.go.as_deref() {
             let is_semver = semver::Version::parse(go).is_ok_and(|v| v.pre.is_empty() && v.build.is_empty());
             ensure!(go == "latest" || is_semver, "tools.go: expected `latest` or an exact version such as `1.24.6`");
         }
-        ensure!(self.tools.npm.is_empty() || self.tools.bun.is_some(), "tools.npm: requires tools.bun");
+        ensure!(self.tools.bun_pkg.is_empty() || self.tools.bun, "tools.bun_pkg: requires tools.bun");
 
         // fonts
         validate_definition_names(&self.fonts.nerd, "fonts.nerd")?;
@@ -197,7 +193,7 @@ pub struct Xcode {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Packages {
-    pub homebrew: SharedHomebrew,
+    pub homebrew: Homebrew,
     pub linux: LinuxPackages,
     pub macos: MacosPackages,
 }
@@ -205,7 +201,7 @@ pub struct Packages {
 /// Homebrew packages for every platform & the update policy for all Homebrew packages
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
-pub struct SharedHomebrew {
+pub struct Homebrew {
     pub formulae: Vec<String>,
     pub casks: Vec<String>,
     pub update: bool,
@@ -214,7 +210,7 @@ pub struct SharedHomebrew {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct LinuxPackages {
-    pub homebrew: Homebrew,
+    pub homebrew: HomebrewPackages,
     pub apt: AptPackages,
     pub flatpak: Flatpak,
     pub binaries: Vec<BinaryPackage>,
@@ -360,12 +356,12 @@ impl BinaryPackage {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct MacosPackages {
-    pub homebrew: Homebrew,
+    pub homebrew: HomebrewPackages,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
-pub struct Homebrew {
+pub struct HomebrewPackages {
     pub formulae: Vec<String>,
     pub casks: Vec<String>,
 }
@@ -374,10 +370,10 @@ pub struct Homebrew {
 #[serde(deny_unknown_fields, default)]
 pub struct Tools {
     pub rust: Option<String>,
-    pub bun: Option<String>,
+    pub bun: bool,
+    pub bun_pkg: Vec<String>,
     pub python: Option<String>,
     pub go: Option<String>,
-    pub npm: Vec<String>,
     /// Update every configured tool on `cozydot update`
     pub update: bool,
 }

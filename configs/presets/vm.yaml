@@ -18,7 +18,7 @@ packages:
     apt: { repos: { docker: null, librewolf: null } }
   macos:
     homebrew: { casks: [bitwarden, wezterm@nightly] }
-tools: { npm: [] }
+tools: { bun_pkg: [] }
 dotfiles:
   all: [bat, fastfetch, gnupg, starship, wezterm]
   linux: [bash, git-linux]

@@ -101,7 +101,7 @@ rm -rf ~/.config/cozydot ~/.local/share/cozydot
 - `cozydot unlink [package…]` \
   Replaces dotfile symlinks in `$HOME` with standalone copies so cozydot stops managing them. Files cozydot replaced earlier stay in `~/.local/state/cozydot/dotfile-backups`.
 - `cozydot update [--self]` \
-  Updates cozydot, then runs each section's `update` policy: APT (`upgrade` / `full-upgrade`), Flatpak, Homebrew formulae & casks, toolchains, global npm packages, & Nerd Fonts. Built-in dotfiles refresh afterwards. `--self` updates only the binary.
+  Updates cozydot, then runs each section's `update` policy: APT (`upgrade` / `full-upgrade`), Flatpak, Homebrew formulae & casks, toolchains, global Bun packages, & Nerd Fonts. Built-in dotfiles refresh afterwards. `--self` updates only the binary.
 - `cozydot config get [key]` \
   Prints the current config, or 1 key such as `skills`.
 - `cozydot config set <key> <value>` \
@@ -122,7 +122,7 @@ rm -rf ~/.config/cozydot ~/.local/share/cozydot
 ```yaml
 system:   # OS settings per platform (sudo group, unattended upgrades)
 packages: # APT repos, Flatpaks, Homebrew formulae & casks, GitHub binaries
-tools:    # Rust, Bun, Python (uv), Go, npm
+tools:    # Rust, Bun, Python (uv), Go
 fonts:    # Nerd Font families
 dotfiles: # Stow packages (all, linux, macos)
 skills:   # agent skills
