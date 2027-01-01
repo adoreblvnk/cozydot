@@ -13,7 +13,6 @@ packages:
     formulae:
       - bat
       - bottom
-      - can1357/tap/omp
       - cmake
       - eza
       - fastfetch
@@ -161,12 +160,14 @@ packages:
         # - utm
         # - visual-studio-code
 tools:
-  rust: stable
-  bun: true
-  bun_pkg: [skills]
-  python: "3"
-  go: latest
-  update: {rust: true, bun: true, bun_pkg: true, python: true, go: true}
+  rust: {version: stable, update: true}
+  bun:
+    enabled: true
+    update: true
+    packages: ["@oh-my-pi/pi-coding-agent", skills]
+    update_packages: true
+  python: {version: "3", update: true}
+  go: {version: latest, update: true}
 fonts:
   nerd: [GeistMono]
   update: false

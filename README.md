@@ -96,10 +96,14 @@ rm -rf ~/.config/cozydot ~/.local/share/cozydot
   Applies config to the host. Stages run in order: `system`, `packages`, `tools`, `fonts`, `dotfiles`, `programs`, `desktop`, `skills`. When a stage fails, stages that depend on it are skipped & the rest still run. `apply <stage>` runs 1 stage & installs only the commands it needs (`stow`, `bunx`, `curl`, `unzip`). Only `dotfiles` & `skills` take items, such as `cozydot apply skills impeccable`. A full run asks for sudo upfront; single-stage runs ask only when that stage needs it.
 - `cozydot check` \
   Validates `config.yaml` merged over the defaults against schema constraints & detected platform capabilities without changing system state.
+- `cozydot override <package>` \
+  Copies a built-in dotfile package into `~/.config/cozydot/dotfiles/<package>`, unstows the built-in copy, & links from your personal folder.
 - `cozydot unlink [package…]` \
   Replaces dotfile symlinks in `$HOME` with standalone copies so cozydot stops managing them. Files cozydot replaced earlier stay in `~/.local/state/cozydot/dotfile-backups`.
 - `cozydot update [--self]` \
   Updates cozydot, then runs each section's `update` policy: APT (`upgrade` / `full-upgrade`), Flatpak, Homebrew formulae & casks, toolchains, global Bun packages, & Nerd Fonts. Built-in dotfiles refresh afterwards. `--self` updates only the binary.
+- `cozydot config defaults` \
+  Prints the bundled default `config.yaml` with comments & optional entries.
 - `cozydot config get [key]` \
   Prints the current config, or 1 key such as `skills`.
 - `cozydot config set <key> <value>` \
