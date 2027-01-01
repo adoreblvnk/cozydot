@@ -56,7 +56,9 @@ pub fn override_package(config: &Config, platform: &Platform, package: &str) -> 
     run("Overriding", &format!("dotfile {package}"), || {
         copy_dir(&source, &target)?;
         dotfiles_ops::unstow(&builtin_dir, &[package.to_owned()])?;
-        dotfiles_ops::apply(&user_dir, &[package.to_owned()], config.dotfiles.replace)
+        dotfiles_ops::apply(&user_dir, &[package.to_owned()], config.dotfiles.replace)?;
+        // remove the built-in copy so future updates do not warn on a leftover local edit
+        fs::remove_dir_all(&source).with_context(|| format!("remove {}", source.display()))
     })
 }
 
