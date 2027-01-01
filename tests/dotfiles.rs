@@ -115,6 +115,7 @@ fn override_copies_built_in_and_switches_stow_source() {
 
     env.cozydot().args(["override", "bat"]).assert().success();
     assert_eq!(fs::read_to_string(&user).unwrap(), "local edit\n");
+    assert!(!env.data_home().join("cozydot/dotfiles/bat").exists());
 
     let stow = fs::read_to_string(&stow_log).unwrap();
     let calls: Vec<&str> = stow.lines().collect();
