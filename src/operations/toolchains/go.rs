@@ -43,7 +43,7 @@ pub(crate) fn install(selector: &str, arch: Arch) -> Result<()> {
 pub(crate) fn update(selector: &str, arch: Arch) -> Result<()> {
     if selector != "latest" {
         anstream::eprintln!(
-            "{WARNING}warning:{WARNING:#} skipping Go update because tools.go is pinned to an exact version"
+            "{WARNING}warning:{WARNING:#} skipping Go update because tools.go.version is pinned to an exact version"
         );
         return Ok(());
     }

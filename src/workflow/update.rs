@@ -33,7 +33,8 @@ pub fn update(config: &Config, platform: &Platform) -> Result<()> {
     }
     match platform.identity {
         PlatformIdentity::Macos => {
-            if config.packages.homebrew.update || (config.tools.update.go && config.tools.go.is_some()) {
+            let go_update = config.tools.go.as_ref().is_some_and(|tool| tool.update && tool.version.is_some());
+            if config.packages.homebrew.update || go_update {
                 host::validate_sudo("macOS sudo access")?;
             }
         }
@@ -77,7 +78,8 @@ fn linux_update(config: &Config) -> Result<()> {
     let apt_upgrade = config.packages.linux.apt.update;
     let missing_prereqs = apt::any_missing(&apt_prereqs)?;
     let needs_apt = apt_upgrade.is_some() || missing_prereqs;
-    if needs_apt || (config.tools.update.go && config.tools.go.is_some()) {
+    let go_update = config.tools.go.as_ref().is_some_and(|tool| tool.update && tool.version.is_some());
+    if needs_apt || go_update {
         host::validate_sudo("Linux sudo access")?;
     }
     if needs_apt {
@@ -98,8 +100,9 @@ fn linux_update(config: &Config) -> Result<()> {
 
 // update configured tools with updates enabled, installing missing installers first
 fn update_tools(tools: &Tools, arch: Arch) -> Result<()> {
-    if tools.update.rust
-        && let Some(selector) = tools.rust.as_deref()
+    if let Some(rust) = &tools.rust
+        && rust.update
+        && let Some(selector) = rust.version.as_deref()
     {
         if !rustup::is_installed()? {
             run("Installing", "Rust toolchain", || rustup::install(selector))?;
@@ -107,23 +110,33 @@ fn update_tools(tools: &Tools, arch: Arch) -> Result<()> {
             run("Updating", "Rust toolchains", rustup::update)?;
         }
     }
-    if tools.bun && (tools.update.bun || (tools.update.bun_pkg && !tools.bun_pkg.is_empty())) {
+    if let Some(bun_cfg) = &tools.bun
+        && bun_cfg.enabled
+        && (bun_cfg.update || (bun_cfg.update_packages && !bun_cfg.packages.is_empty()))
+    {
         if bun::find_executable()?.is_none() {
             run("Installing", "Bun", bun::install)?;
-        } else if tools.update.bun {
+        } else if bun_cfg.update {
             run("Updating", "Bun", bun::update)?;
         }
-        if tools.update.bun_pkg && !tools.bun_pkg.is_empty() {
+        if bun_cfg.update_packages && !bun_cfg.packages.is_empty() {
             run("Updating", "Bun packages", bun::update_packages)?;
         }
     }
-    if tools.update.python && tools.python.is_some() {
+    if let Some(python) = &tools.python
+        && python.update
+        && python.version.is_some()
+    {
         if !uv::is_installed()? {
             run("Installing", "uv", uv::install)?;
         }
         run("Upgrading", "Python", uv::upgrade_python)?;
     }
-    if tools.update.go && tools.go.as_deref() == Some("latest") && !go::is_installed("latest", arch)? {
+    if let Some(go_cfg) = &tools.go
+        && go_cfg.update
+        && go_cfg.version.as_deref() == Some("latest")
+        && !go::is_installed("latest", arch)?
+    {
         run("Updating", "Go toolchain", || go::update("latest", arch))?;
     }
     Ok(())

@@ -53,11 +53,16 @@ impl Config {
         self.packages.linux.validate()?;
 
         // tools
-        if let Some(go) = self.tools.go.as_deref() {
+        if let Some(go) = self.tools.go.as_ref().and_then(|tool| tool.version.as_deref()) {
             let is_semver = semver::Version::parse(go).is_ok_and(|v| v.pre.is_empty() && v.build.is_empty());
-            ensure!(go == "latest" || is_semver, "tools.go: expected `latest` or an exact version such as `1.24.6`");
+            ensure!(
+                go == "latest" || is_semver,
+                "tools.go.version: expected `latest` or an exact version such as `1.24.6`"
+            );
         }
-        ensure!(self.tools.bun_pkg.is_empty() || self.tools.bun, "tools.bun_pkg: requires tools.bun");
+        if let Some(bun) = &self.tools.bun {
+            ensure!(bun.packages.is_empty() || bun.enabled, "tools.bun.packages: requires tools.bun.enabled");
+        }
 
         // fonts
         validate_definition_names(&self.fonts.nerd, "fonts.nerd")?;
@@ -355,23 +360,26 @@ pub struct HomebrewPackages {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Tools {
-    pub rust: Option<String>,
-    pub bun: bool,
-    pub bun_pkg: Vec<String>,
-    pub python: Option<String>,
-    pub go: Option<String>,
-    /// Per-tool update toggles for `cozydot update`
-    pub update: ToolsUpdate,
+    pub rust: Option<Toolchain>,
+    pub bun: Option<Bun>,
+    pub python: Option<Toolchain>,
+    pub go: Option<Toolchain>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
-pub struct ToolsUpdate {
-    pub rust: bool,
-    pub bun: bool,
-    pub bun_pkg: bool,
-    pub python: bool,
-    pub go: bool,
+pub struct Toolchain {
+    pub version: Option<String>,
+    pub update: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Bun {
+    pub enabled: bool,
+    pub update: bool,
+    pub packages: Vec<String>,
+    pub update_packages: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]

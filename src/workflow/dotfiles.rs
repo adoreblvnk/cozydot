@@ -43,6 +43,42 @@ pub fn unlink(config: &Config, platform: &Platform, items: &[String]) -> Result<
     Ok(())
 }
 
+/// Copy a built-in dotfile package into ~/.config/cozydot/dotfiles & link from there
+pub fn override_package(config: &Config, platform: &Platform, package: &str) -> Result<()> {
+    selected_packages(config, platform, &[package.to_owned()])?;
+    let user_dir = paths::config_dir()?.join("dotfiles");
+    let target = user_dir.join(package);
+    ensure!(!target.exists(), "dotfiles override already exists at {}", paths::shorten_home(&target)?.display());
+    let builtin_dir = unpack_dotfiles()?;
+    let source = builtin_dir.join(package);
+    ensure!(source.is_dir(), "dotfiles package {package:?} has no built-in default");
+    host::require_cli("GNU Stow", "stow").context("dotfiles require GNU Stow")?;
+    run("Overriding", &format!("dotfile {package}"), || {
+        copy_dir(&source, &target)?;
+        dotfiles_ops::unstow(&builtin_dir, &[package.to_owned()])?;
+        dotfiles_ops::apply(&user_dir, &[package.to_owned()], config.dotfiles.replace)
+    })
+}
+
+fn copy_dir(source_root: &Path, target_root: &Path) -> Result<()> {
+    let mut pending = vec![source_root.to_path_buf()];
+    while let Some(current) = pending.pop() {
+        for entry in fs::read_dir(&current).with_context(|| format!("read {}", current.display()))? {
+            let path = entry?.path();
+            let meta = fs::symlink_metadata(&path)?;
+            if meta.is_dir() {
+                pending.push(path);
+                continue;
+            }
+            let relative = path.strip_prefix(source_root)?;
+            let bytes = fs::read(&path).with_context(|| format!("read {}", path.display()))?;
+            let mode = std::os::unix::fs::PermissionsExt::mode(&meta.permissions()) & 0o777;
+            paths::write_file(target_root, relative, &bytes, mode)?;
+        }
+    }
+    Ok(())
+}
+
 // filter configured dotfile packages when the user passes item names to apply / unlink
 pub(super) fn selected_packages(config: &Config, platform: &Platform, items: &[String]) -> Result<Vec<String>> {
     let packages = config.dotfiles.packages(platform);
@@ -124,8 +160,7 @@ fn unpack_dotfiles() -> Result<PathBuf> {
             // leave packages the user edited alone, only refresh ones matching our recorded hashes
             if on_disk != recorded {
                 let builtin = paths::shorten_home(&dir.join(&package))?;
-                let user = paths::shorten_home(&paths::config_dir()?.join("dotfiles"))?;
-                let keep = format!("mv {} {}/", builtin.display(), user.display());
+                let keep = format!("cozydot override {package}");
                 let reset = format!("rm -rf {} && cozydot apply dotfiles {package}", builtin.display());
                 let hint = format!("modified, skipped update\n  keep & share it: {keep}\n  reset it: {reset}");
                 anstream::eprintln!("{WARNING}{package}:{WARNING:#} {hint}");

@@ -6,7 +6,7 @@ mod linux;
 mod macos;
 mod update;
 
-pub use dotfiles::{dotfiles, unlink};
+pub use dotfiles::{dotfiles, override_package, unlink};
 pub use update::{self_update, update};
 
 use anyhow::{Result, bail, ensure};
@@ -240,15 +240,18 @@ fn run_stage(config: &Config, platform: &Platform, stage: Stage, items: &[String
 }
 
 fn apply_tools(tools: &Tools, arch: Arch) -> Result<()> {
-    if let Some(selector) = tools.rust.as_deref()
+    if let Some(selector) = tools.rust.as_ref().and_then(|tool| tool.version.as_deref())
         && !rustup::is_installed()?
     {
         run("Installing", "Rust toolchain", || rustup::install(selector))?;
     }
-    if tools.bun && bun::find_executable()?.is_none() {
+    if let Some(bun_cfg) = &tools.bun
+        && bun_cfg.enabled
+        && bun::find_executable()?.is_none()
+    {
         run("Installing", "Bun", bun::install)?;
     }
-    if let Some(selector) = &tools.python {
+    if let Some(selector) = tools.python.as_ref().and_then(|tool| tool.version.as_deref()) {
         if !uv::is_installed()? {
             run("Installing", "uv", uv::install)?;
         }
@@ -256,13 +259,15 @@ fn apply_tools(tools: &Tools, arch: Arch) -> Result<()> {
             run("Installing", "Python", || uv::install_python(selector))?;
         }
     }
-    if let Some(selector) = tools.go.as_deref()
+    if let Some(selector) = tools.go.as_ref().and_then(|tool| tool.version.as_deref())
         && !go::is_installed(selector, arch)?
     {
         run("Installing", "Go toolchain", || go::install(selector, arch))?;
     }
-    if !tools.bun_pkg.is_empty() {
-        let missing = bun::missing_packages(&tools.bun_pkg)?;
+    if let Some(bun_cfg) = &tools.bun
+        && !bun_cfg.packages.is_empty()
+    {
+        let missing = bun::missing_packages(&bun_cfg.packages)?;
         if !missing.is_empty() {
             run("Installing", "Bun packages", || bun::install_packages(&missing))?;
         }

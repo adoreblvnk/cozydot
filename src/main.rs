@@ -34,6 +34,11 @@ enum Command {
         #[arg(requires = "stage")]
         items: Vec<String>,
     },
+    /// Copy a built-in dotfile package into ~/.config/cozydot/dotfiles & link from there
+    Override {
+        /// Dotfile package to override
+        package: String,
+    },
     /// Replace dotfile symlinks with standalone copies so cozydot does not manage them
     Unlink {
         /// Unlink specific dotfile packages
@@ -52,6 +57,8 @@ enum Command {
 
 #[derive(Debug, Subcommand)]
 enum ConfigCommand {
+    /// Print bundled default config.yaml with comments
+    Defaults,
     /// Print current config
     Get {
         /// Key (eg packages.linux.apt)
@@ -105,6 +112,10 @@ fn run() -> Result<()> {
             let host = ActiveHost::load()?;
             workflow::apply(&host.config, &host.platform, stage, &items)?;
         }
+        Command::Override { package } => {
+            let host = ActiveHost::load()?;
+            workflow::override_package(&host.config, &host.platform, &package)?;
+        }
         Command::Unlink { packages } => {
             let host = ActiveHost::load()?;
             workflow::unlink(&host.config, &host.platform, &packages)?;
@@ -114,6 +125,7 @@ fn run() -> Result<()> {
             let host = ActiveHost::load()?;
             workflow::update(&host.config, &host.platform)?;
         }
+        Command::Config(ConfigCommand::Defaults) => print!("{}", config::DEFAULTS),
         Command::Config(ConfigCommand::Get { key }) => print!("{}", config_edit::get(key.as_deref())?),
         Command::Config(ConfigCommand::Set { key, value }) => {
             config_edit::set(&key, &value)?;

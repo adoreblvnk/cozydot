@@ -69,7 +69,9 @@ fn refresh_replaces_only_unmodified_packages() {
 
     let refreshed = env.cozydot().args(["apply", "dotfiles"]).assert().success();
     refreshed.stderr(
-        predicate::str::contains("zed: modified, skipped update").and(predicate::str::contains("reset it: rm -rf")),
+        predicate::str::contains("zed: modified, skipped update")
+            .and(predicate::str::contains("keep & share it: cozydot override zed"))
+            .and(predicate::str::contains("reset it: rm -rf")),
     );
 
     assert_eq!(fs::read_to_string(dotfiles.join("bat/.config/bat/config")).unwrap(), BAT_CONFIG);
@@ -97,4 +99,28 @@ fn refresh_restores_deleted_package() {
     fs::remove_dir_all(&bat).unwrap();
     env.cozydot().args(["apply", "dotfiles", "bat"]).assert().success();
     assert_eq!(fs::read_to_string(bat.join(".config/bat/config")).unwrap(), BAT_CONFIG);
+}
+
+// override copies the built-in package (keeping local edits), unstows it & re-links from the user dir
+#[test]
+fn override_copies_built_in_and_switches_stow_source() {
+    let env = TestEnv::new();
+    let stow_log = logging_stow(&env);
+    env.write_config(&MINIMAL_CONFIG.replace("dotfiles: {all: [], linux: [], macos: []}", "dotfiles: {all: [bat]}"));
+    let builtin = env.data_home().join("cozydot/dotfiles/bat/.config/bat/config");
+    let user = env.root().join("cozydot/dotfiles/bat/.config/bat/config");
+
+    env.cozydot().args(["apply", "dotfiles", "bat"]).assert().success();
+    fs::write(&builtin, "local edit\n").unwrap();
+
+    env.cozydot().args(["override", "bat"]).assert().success();
+    assert_eq!(fs::read_to_string(&user).unwrap(), "local edit\n");
+
+    let stow = fs::read_to_string(&stow_log).unwrap();
+    let calls: Vec<&str> = stow.lines().collect();
+    assert!(calls.iter().any(|line| line.contains(" -D ") && line.contains("data/cozydot/dotfiles")));
+    assert!(calls.last().unwrap().contains("cozydot/dotfiles") && calls.last().unwrap().ends_with("bat"));
+
+    // overriding again refuses to overwrite an existing personal copy
+    env.cozydot().args(["override", "bat"]).assert().failure().stderr(predicate::str::contains("already exists"));
 }
