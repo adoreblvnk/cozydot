@@ -107,6 +107,10 @@ main() {
   mv -f "$BIN_TMP" "$BIN_DIR/cozydot"
   BIN_TMP=""
   status "Installed cozydot $VERSION to $BIN_DIR/cozydot"
+  case ":$PATH:" in
+    *:"$BIN_DIR":*) ;;
+    *) warning "$BIN_DIR is not on PATH, add it with: export PATH=\"$BIN_DIR:\$PATH\"" ;;
+  esac
 }
 
 main "$@"

@@ -1,14 +1,11 @@
 //! Provision Linux & macOS from one config
 
-mod bundle;
 mod config;
-mod config_create;
 mod config_edit;
 mod operations;
 mod paths;
 mod platform;
 mod spinner;
-mod stage;
 mod style;
 mod workflow;
 
@@ -28,11 +25,11 @@ struct Cli {
 enum Command {
     /// Validate config.yaml
     Check,
-    /// Apply config based on config.yaml
+    /// Apply config based on config.yaml (eg `cozydot apply dotfiles zed`)
     Apply {
         /// Run only this stage & its prerequisites
         #[arg(value_enum)]
-        stage: Option<stage::Stage>,
+        stage: Option<workflow::Stage>,
         /// Run only specific items in a stage (for dotfiles & skills)
         #[arg(requires = "stage")]
         items: Vec<String>,
@@ -55,8 +52,6 @@ enum Command {
 
 #[derive(Debug, Subcommand)]
 enum ConfigCommand {
-    /// Interactively create config.yaml from bundled defaults & presets
-    Create,
     /// Print current config
     Get {
         /// Key (eg packages.linux.apt)
@@ -69,11 +64,6 @@ enum ConfigCommand {
         /// Value parsed as YAML (eg false, lts, [a, b], {update: true})
         value: String,
     },
-    /// Use a bundled preset as config.yaml
-    Use {
-        #[arg(value_enum)]
-        preset: bundle::Preset,
-    },
 }
 
 struct ActiveHost {
@@ -85,8 +75,6 @@ impl ActiveHost {
     fn load() -> Result<Self> {
         let config = config::Config::load(&paths::config_path()?)?;
         let platform = platform::Platform::detect()?;
-        // validate host-dependent config before running any command
-        config.validate_for_platform(&platform)?;
         Ok(Self { config, platform })
     }
 }
@@ -121,22 +109,16 @@ fn run() -> Result<()> {
             let host = ActiveHost::load()?;
             workflow::unlink(&host.config, &host.platform, &packages)?;
         }
-        Command::Update { self_only: true } => _ = operations::self_update::run()?,
+        Command::Update { self_only: true } => _ = workflow::self_update()?,
         Command::Update { self_only: false } => {
             let host = ActiveHost::load()?;
             workflow::update(&host.config, &host.platform)?;
-        }
-        Command::Config(ConfigCommand::Create) => {
-            if let Some(path) = config_create::create()? {
-                println!("Wrote {}", path.display());
-            }
         }
         Command::Config(ConfigCommand::Get { key }) => print!("{}", config_edit::get(key.as_deref())?),
         Command::Config(ConfigCommand::Set { key, value }) => {
             config_edit::set(&key, &value)?;
             println!("Wrote {}", paths::config_path()?.display());
         }
-        Command::Config(ConfigCommand::Use { preset }) => println!("Wrote {}", bundle::use_preset(preset)?.display()),
     }
     Ok(())
 }

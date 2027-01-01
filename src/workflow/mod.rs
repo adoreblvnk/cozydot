@@ -7,7 +7,7 @@ mod macos;
 mod update;
 
 pub use dotfiles::{dotfiles, unlink};
-pub use update::update;
+pub use update::{self_update, update};
 
 use anyhow::{Result, bail, ensure};
 use clap::ValueEnum;
@@ -23,9 +23,55 @@ use crate::{
     },
     platform::{Arch, Platform, PlatformIdentity},
     spinner::run,
-    stage::Stage,
     style::{ERROR, WARNING},
 };
+
+/// Stages in run order, each mapping to 1 top-level config key
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum Stage {
+    System,
+    Packages,
+    Tools,
+    Fonts,
+    Dotfiles,
+    Programs,
+    Desktop,
+    Skills,
+}
+
+impl Stage {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Packages => "packages",
+            Self::Tools => "tools",
+            Self::Fonts => "fonts",
+            Self::Dotfiles => "dotfiles",
+            Self::Programs => "programs",
+            Self::Desktop => "desktop",
+            Self::Skills => "skills",
+        }
+    }
+
+    /// Stage that must succeed first
+    pub fn depends_on(self) -> Option<Self> {
+        match self {
+            Self::System => None,
+            Self::Packages => Some(Self::System),
+            Self::Tools => Some(Self::Packages),
+            Self::Fonts => Some(Self::Packages),
+            Self::Dotfiles => Some(Self::Packages),
+            Self::Programs => Some(Self::Packages),
+            Self::Desktop => Some(Self::Packages),
+            Self::Skills => Some(Self::Tools),
+        }
+    }
+
+    /// Whether the stage writes as root, eg apt, `/usr/local/go` & Docker config
+    pub fn needs_sudo(self) -> bool {
+        matches!(self, Self::System | Self::Packages | Self::Tools | Self::Programs)
+    }
+}
 
 /// Run every stage / only `stage` with `items`
 /// A failed stage skips the stages that depend on it
@@ -82,6 +128,23 @@ pub fn apply(config: &Config, platform: &Platform, stage: Option<Stage>, items: 
     }
     install_stage_commands(macos, &missing)?;
     run_stage(config, platform, stage, items)
+}
+
+// filter configured skills when the user passes item names to `cozydot apply skills`
+// an item matches a whole `owner/repo@skill` entry / the skill name after `@`
+fn selected_skills(skills: &[String], items: &[String]) -> Result<Vec<String>> {
+    if items.is_empty() {
+        return Ok(skills.to_vec());
+    }
+    let mut selected = Vec::new();
+    for item in items {
+        let found = skills.iter().find(|s| *s == item || s.rsplit_once('@').is_some_and(|(_, name)| name == item));
+        let Some(entry) = found else {
+            bail!("skill {item:?} is not configured, see `cozydot config get skills`");
+        };
+        selected.push(entry.clone());
+    }
+    Ok(selected)
 }
 
 // commands a single-stage run installs when missing from PATH
@@ -165,7 +228,7 @@ fn run_stage(config: &Config, platform: &Platform, stage: Stage, items: &[String
         Stage::Programs if macos => Ok(()),
         Stage::Programs => linux::programs(&config.programs.linux),
         Stage::Desktop if macos => macos::desktop(config),
-        Stage::Desktop => linux::desktop(config),
+        Stage::Desktop => linux::desktop(config, platform),
         Stage::Skills => {
             let selected = selected_skills(&config.skills, items)?;
             if !selected.is_empty() {
@@ -205,21 +268,4 @@ fn apply_tools(tools: &Tools, arch: Arch) -> Result<()> {
         }
     }
     Ok(())
-}
-
-// filter configured skills when the user passes item names to `cozydot apply skills`
-// an item matches a whole `owner/repo@skill` entry / the skill name after `@`
-fn selected_skills(skills: &[String], items: &[String]) -> Result<Vec<String>> {
-    if items.is_empty() {
-        return Ok(skills.to_vec());
-    }
-    let mut selected = Vec::new();
-    for item in items {
-        let found = skills.iter().find(|s| *s == item || s.rsplit_once('@').is_some_and(|(_, name)| name == item));
-        let Some(entry) = found else {
-            bail!("skill {item:?} is not configured, see `cozydot config get skills`");
-        };
-        selected.push(entry.clone());
-    }
-    Ok(selected)
 }

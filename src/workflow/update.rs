@@ -11,11 +11,11 @@ use crate::{
         desktop::fonts,
         host,
         packages::{apt, flatpak, homebrew},
-        self_update,
         toolchains::{bun, go, rustup, uv},
     },
     platform::{Arch, Platform, PlatformIdentity},
     spinner::run,
+    style::STATUS,
 };
 
 // set by `update` when it re-runs itself after installing a new binary
@@ -25,7 +25,7 @@ const SELF_UPDATED: &str = "COZYDOT_SELF_UPDATED";
 pub fn update(config: &Config, platform: &Platform) -> Result<()> {
     crate::paths::home()?;
     // replace this process with the new binary so its built-in dotfiles & update logic run immediately
-    if std::env::var_os(SELF_UPDATED).is_none() && self_update::run()? {
+    if std::env::var_os(SELF_UPDATED).is_none() && self_update()? {
         let mut command = Command::new(std::env::current_exe()?);
         command.args(std::env::args_os().skip(1));
         command.env(SELF_UPDATED, "1");
@@ -52,6 +52,24 @@ pub fn update(config: &Config, platform: &Platform) -> Result<()> {
         run("Updating", "Nerd Fonts", || fonts::apply(&config.fonts.nerd, true))?;
     }
     dotfiles(config, platform, &[])
+}
+
+/// Install the latest release from GitHub Releases
+pub fn self_update() -> Result<bool> {
+    let mut builder = self_update::backends::github::Update::configure();
+    builder.repo_owner("adoreblvnk");
+    builder.repo_name("cozydot");
+    builder.bin_name("cozydot");
+    builder.unattended();
+    builder.show_download_progress(true);
+    builder.current_version(env!("CARGO_PKG_VERSION"));
+    let status = builder.build()?.update()?;
+    if status.is_up_to_date() {
+        anstream::eprintln!("{STATUS}✓{STATUS:#} cozydot is already up to date (v{})", status.version());
+    } else {
+        anstream::eprintln!("{STATUS}✓{STATUS:#} Updated cozydot to v{}", status.version());
+    }
+    Ok(!status.is_up_to_date())
 }
 
 fn linux_update(config: &Config) -> Result<()> {

@@ -6,12 +6,13 @@ use crate::{
     config::{AptArch, Config, Enablement, Gnome, LinuxDesktop, LinuxPrograms, select_distro_uri},
     operations::{
         desktop::gnome,
-        host::{self, snapd, users},
+        host::{self, snapd},
         integrations::docker,
         packages::{appimage, apt, binary, flatpak},
     },
-    platform::{Arch, Distro, Platform, PlatformIdentity},
+    platform::{Arch, DesktopKind, Distro, Platform, PlatformIdentity},
     spinner::run,
+    style::WARNING,
     workflow::homebrew,
 };
 
@@ -32,7 +33,7 @@ pub(super) fn system(config: &Config, platform: &Platform) -> Result<()> {
     let PlatformIdentity::Linux { distro, .. } = platform.identity else { unreachable!() };
     if distro == Distro::Debian {
         if config.system.linux.debian.as_ref().is_some_and(|debian| debian.sudo_group) {
-            run("Configuring", "sudo group membership", || users::ensure_in_group("sudo", "sudo"))?;
+            run("Configuring", "sudo group membership", || host::ensure_in_group("sudo", "sudo"))?;
         }
         run("Enabling", "Debian APT components", || apt::repo::debian_components::add(&platform.distro_codename))?;
     }
@@ -61,9 +62,21 @@ pub(super) fn packages(config: &Config, platform: &Platform) -> Result<()> {
     // skip repos that do not publish for this host arch / distro family
     for (name, repo) in &config.packages.linux.apt.repos {
         if repo.arch.as_ref().is_some_and(|values| !values.contains(&apt_arch)) {
+            let arch = platform.arch.debian();
+            let msg = format!("skipping {name} APT repository, not available for {arch}");
+            anstream::eprintln!("{WARNING}warning:{WARNING:#} {msg}");
             continue;
         }
-        let Some(source_uri) = select_distro_uri(&repo.uris, platform.identity) else { continue };
+        let Some(source_uri) = select_distro_uri(&repo.uris, platform.identity) else {
+            let PlatformIdentity::Linux { distro } = platform.identity else { continue };
+            let name_distro = match distro {
+                Distro::Ubuntu => "ubuntu",
+                Distro::Debian => "debian",
+            };
+            let msg = format!("skipping {name} APT repository, no URI for {name_distro}");
+            anstream::eprintln!("{WARNING}warning:{WARNING:#} {msg}");
+            continue;
+        };
         let suite = if repo.suite == "codename" { platform.distro_codename.clone() } else { repo.suite.clone() };
         let apt_repo = apt::repo::AptRepo::new(name, repo, source_uri.to_owned(), suite, platform.arch);
         repos.push((name.as_str(), apt_repo));
@@ -71,7 +84,8 @@ pub(super) fn packages(config: &Config, platform: &Platform) -> Result<()> {
         repo_packages.extend(repo.packages.iter().cloned());
     }
     let flatpak_apps = &config.packages.linux.flatpak.apps;
-    let prereqs = apt_prereqs(config, !flatpak_apps.is_empty(), has_homebrew(config), true);
+    let has_gnome = platform.desktop == DesktopKind::Gnome;
+    let prereqs = apt_prereqs(config, !flatpak_apps.is_empty(), has_homebrew(config), has_gnome);
 
     // install package prerequisites before 3rd-party repositories
     if apt::any_missing(&prereqs)? {
@@ -100,14 +114,21 @@ pub(super) fn packages(config: &Config, platform: &Platform) -> Result<()> {
         run("Installing", "Flatpak apps", || flatpak::install(flatpak_apps))?;
     }
     for package in &config.packages.linux.binaries {
-        let Some(url) = package.urls.get(&platform.arch) else { continue };
+        let Some(url) = package.urls.get(&platform.arch) else {
+            let name = &package.name;
+            let arch = platform.arch.as_str();
+            let msg = format!("skipping {name} binary package, no {arch} URL configured");
+            anstream::eprintln!("{WARNING}warning:{WARNING:#} {msg}");
+            continue;
+        };
         if !binary::is_installed(package)? {
             run("Installing", &format!("{} binary package", package.name), || binary::install(package, url))?;
         }
     }
     // Homebrew on Linux installs GUI casks as AppImages in ~/Applications without .desktop files,
     // so start appimaged to register them in the desktop launcher
-    if !config.packages.homebrew.casks.is_empty() || !config.packages.linux.homebrew.casks.is_empty() {
+    let has_casks = !config.packages.homebrew.casks.is_empty() || !config.packages.linux.homebrew.casks.is_empty();
+    if platform.desktop != DesktopKind::None && has_casks {
         run("Installing", "appimaged", || appimage::install_daemon(platform.arch))?;
     }
     homebrew::apply(&config.packages.homebrew, &config.packages.linux.homebrew, false)?;
@@ -146,7 +167,7 @@ pub(super) fn programs(programs: &LinuxPrograms) -> Result<()> {
     if let Some(docker) = &programs.docker {
         if docker.group {
             host::require_cli("Docker", "docker")?;
-            run("Configuring", "Docker group membership", || users::ensure_in_group("Docker", "docker"))?;
+            run("Configuring", "Docker group membership", || host::ensure_in_group("Docker", "docker"))?;
         }
         if let Some(logging) = &docker.logging {
             let max_size = logging.max_size.as_deref();
@@ -155,16 +176,27 @@ pub(super) fn programs(programs: &LinuxPrograms) -> Result<()> {
     }
     if programs.libvirt.as_ref().is_some_and(|libvirt| libvirt.group) {
         host::require_cli("libvirt", "virsh")?;
-        run("Configuring", "libvirt group membership", || users::ensure_in_group("libvirt", "libvirt"))?;
+        run("Configuring", "libvirt group membership", || host::ensure_in_group("libvirt", "libvirt"))?;
     }
     Ok(())
 }
 
-pub(super) fn desktop(config: &Config) -> Result<()> {
-    if let Some(theme) = config.desktop.as_ref().and_then(|desktop| desktop.theme) {
+pub(super) fn desktop(config: &Config, platform: &Platform) -> Result<()> {
+    let theme = config.desktop.as_ref().and_then(|desktop| desktop.theme);
+    let linux = config.desktop.as_ref().and_then(|desktop| desktop.linux.as_ref());
+    let has_gnome_intent = theme.is_some() || linux.is_some_and(LinuxDesktop::has_intent);
+    if !has_gnome_intent {
+        return Ok(());
+    }
+    if platform.desktop != DesktopKind::Gnome {
+        let detected = platform.desktop.as_str();
+        let msg = format!("desktop settings require GNOME (detected {detected:?}), skipping desktop");
+        anstream::eprintln!("{WARNING}warning:{WARNING:#} {msg}");
+        return Ok(());
+    }
+    if let Some(theme) = theme {
         run("Setting", "desktop color scheme", || gnome::set_color_scheme(theme))?;
     }
-    let linux = config.desktop.as_ref().and_then(|desktop| desktop.linux.as_ref());
     let Some(gnome) = linux.and_then(|desktop| desktop.gnome.as_ref()).filter(|gnome| gnome.has_intent()) else {
         return Ok(());
     };
