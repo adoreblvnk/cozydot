@@ -128,7 +128,7 @@ pub(crate) fn validate_sudo(subject: &str) -> Result<()> {
     Ok(())
 }
 
-fn effective_username() -> Result<String> {
+pub(crate) fn effective_username() -> Result<String> {
     // use effective UID from NSS instead of user-controlled env vars
     let uid = rustix::process::geteuid().as_raw();
     let output = run("effective user query", "getent", ["passwd", &uid.to_string()])?;

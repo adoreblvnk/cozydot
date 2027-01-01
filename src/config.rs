@@ -360,8 +360,18 @@ pub struct Tools {
     pub bun_pkg: Vec<String>,
     pub python: Option<String>,
     pub go: Option<String>,
-    /// Update every configured tool on `cozydot update`
-    pub update: bool,
+    /// Per-tool update toggles for `cozydot update`
+    pub update: ToolsUpdate,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct ToolsUpdate {
+    pub rust: bool,
+    pub bun: bool,
+    pub bun_pkg: bool,
+    pub python: bool,
+    pub go: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -408,6 +418,7 @@ pub struct Programs {
 pub struct LinuxPrograms {
     pub docker: Option<Docker>,
     pub libvirt: Option<Libvirt>,
+    pub tailscale: Option<Tailscale>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -428,6 +439,12 @@ pub struct DockerLogging {
 #[serde(deny_unknown_fields, default)]
 pub struct Libvirt {
     pub group: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Tailscale {
+    pub operator: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -476,11 +493,15 @@ impl LinuxDesktop {
 #[serde(deny_unknown_fields)]
 pub struct Idle {
     pub timeout: Option<String>,
+    #[serde(default)]
+    pub disable_ac_suspend: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Gnome {
+    #[serde(default)]
+    pub app_indicator: bool,
     /// Window titlebar button layout
     pub button_layout: Option<String>,
     /// Place new windows in the center of the screen

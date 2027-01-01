@@ -37,9 +37,14 @@ pub(crate) fn apply_settings(gnome: &Gnome) -> Result<()> {
             gsettings_set(schema, "sort-directories-first", if folders_first { "true" } else { "false" })?;
         }
     }
-    if let Some(timeout) = gnome.idle.as_ref().and_then(|idle| idle.timeout.as_deref()) {
-        let seconds = humantime::parse_duration(timeout)?.as_secs();
-        gsettings_set("org.gnome.desktop.session", "idle-delay", &format!("uint32 {seconds}"))?;
+    if let Some(idle) = &gnome.idle {
+        if let Some(timeout) = idle.timeout.as_deref() {
+            let seconds = humantime::parse_duration(timeout)?.as_secs();
+            gsettings_set("org.gnome.desktop.session", "idle-delay", &format!("uint32 {seconds}"))?;
+        }
+        if idle.disable_ac_suspend {
+            gsettings_set("org.gnome.settings-daemon.plugins.power", "sleep-inactive-ac-type", "'nothing'")?;
+        }
     }
     if let Some(keyboard) = &gnome.keyboard {
         let schema = "org.gnome.desktop.peripherals.keyboard";
@@ -132,6 +137,21 @@ pub(crate) fn apply_extensions(extensions: &[String]) -> Result<Outcome> {
         }
     }
     Ok(outcome)
+}
+
+pub(crate) fn apply_app_indicator() -> Result<Outcome> {
+    // Ubuntu ships its own AppIndicator extension, so avoid installing a duplicate
+    if host::output("gnome-extensions", ["info", "ubuntu-appindicators@ubuntu.com"])?.status.success() {
+        return Ok(Outcome::Completed);
+    }
+    match install_or_enable_extension("appindicatorsupport@rgcjonas.gmail.com") {
+        Ok(Outcome::LoginRequired) => return Ok(Outcome::LoginRequired),
+        Ok(Outcome::Completed) => {}
+        Err(error) => {
+            anstream::eprintln!("{WARNING}warning:{WARNING:#} failed to apply AppIndicator: {error}");
+        }
+    }
+    Ok(Outcome::Completed)
 }
 
 pub(crate) fn apply_dash_to_dock() -> Result<Outcome> {

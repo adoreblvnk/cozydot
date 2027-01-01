@@ -33,7 +33,7 @@ pub fn update(config: &Config, platform: &Platform) -> Result<()> {
     }
     match platform.identity {
         PlatformIdentity::Macos => {
-            if config.packages.homebrew.update || (config.tools.update && config.tools.go.is_some()) {
+            if config.packages.homebrew.update || (config.tools.update.go && config.tools.go.is_some()) {
                 host::validate_sudo("macOS sudo access")?;
             }
         }
@@ -45,9 +45,7 @@ pub fn update(config: &Config, platform: &Platform) -> Result<()> {
         }
         run("Updating", "Homebrew packages", || homebrew::update_and_upgrade(true, true))?;
     }
-    if config.tools.update {
-        update_tools(&config.tools, platform.arch)?;
-    }
+    update_tools(&config.tools, platform.arch)?;
     if config.fonts.update && !config.fonts.nerd.is_empty() {
         run("Updating", "Nerd Fonts", || fonts::apply(&config.fonts.nerd, true))?;
     }
@@ -79,7 +77,7 @@ fn linux_update(config: &Config) -> Result<()> {
     let apt_upgrade = config.packages.linux.apt.update;
     let missing_prereqs = apt::any_missing(&apt_prereqs)?;
     let needs_apt = apt_upgrade.is_some() || missing_prereqs;
-    if needs_apt || (config.tools.update && config.tools.go.is_some()) {
+    if needs_apt || (config.tools.update.go && config.tools.go.is_some()) {
         host::validate_sudo("Linux sudo access")?;
     }
     if needs_apt {
@@ -98,32 +96,34 @@ fn linux_update(config: &Config) -> Result<()> {
     Ok(())
 }
 
-// update configured tools, installing missing installers first
+// update configured tools with updates enabled, installing missing installers first
 fn update_tools(tools: &Tools, arch: Arch) -> Result<()> {
-    if let Some(selector) = tools.rust.as_deref() {
+    if tools.update.rust
+        && let Some(selector) = tools.rust.as_deref()
+    {
         if !rustup::is_installed()? {
             run("Installing", "Rust toolchain", || rustup::install(selector))?;
         } else {
             run("Updating", "Rust toolchains", rustup::update)?;
         }
     }
-    if tools.bun {
+    if tools.bun && (tools.update.bun || (tools.update.bun_pkg && !tools.bun_pkg.is_empty())) {
         if bun::find_executable()?.is_none() {
             run("Installing", "Bun", bun::install)?;
-        } else {
+        } else if tools.update.bun {
             run("Updating", "Bun", bun::update)?;
         }
-        if !tools.bun_pkg.is_empty() {
+        if tools.update.bun_pkg && !tools.bun_pkg.is_empty() {
             run("Updating", "Bun packages", bun::update_packages)?;
         }
     }
-    if tools.python.is_some() {
+    if tools.update.python && tools.python.is_some() {
         if !uv::is_installed()? {
             run("Installing", "uv", uv::install)?;
         }
         run("Upgrading", "Python", uv::upgrade_python)?;
     }
-    if tools.go.as_deref() == Some("latest") && !go::is_installed("latest", arch)? {
+    if tools.update.go && tools.go.as_deref() == Some("latest") && !go::is_installed("latest", arch)? {
         run("Updating", "Go toolchain", || go::update("latest", arch))?;
     }
     Ok(())

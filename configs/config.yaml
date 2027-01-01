@@ -24,12 +24,27 @@ packages:
       - oxlint
       - panache
       - resvg
+      - ripgrep
       - sevenzip
       - starship
       - yazi
       - yq
       - zoxide
-    casks: [git-credential-manager, obsidian, zed]
+      # - dust
+      # - gh
+      # - opencode
+      # - shfmt
+      # - tlrc
+      # - tokei
+    casks:
+      - git-credential-manager
+      - obsidian
+      - zed
+      # - claude-code
+      # - codex
+      # - copilot-cli
+      # - localsend
+      # - onlyoffice
     update: true
   linux:
     apt:
@@ -43,6 +58,9 @@ packages:
         - pinentry-tty
         - vim
         - wl-clipboard
+        # - qbittorrent
+        # - qemu-system
+        # - virt-manager
       update: upgrade
       repos:
         docker:
@@ -84,8 +102,35 @@ packages:
           suite: "*"
           components: ["*"]
           packages: [wezterm-nightly]
+        # helium:
+        #   key_url: https://raw.githubusercontent.com/imputnet/helium-linux/main/pubkey.asc
+        #   key_path: /usr/share/keyrings/helium.gpg
+        #   uris: {default: https://pkg.helium.computer/deb}
+        #   suite: stable
+        #   components: [main]
+        #   packages: [helium-bin]
+        # tailscale:
+        #   key_url: https://pkgs.tailscale.com/stable/debian/trixie.noarmor.gpg
+        #   key_path: /usr/share/keyrings/tailscale-archive-keyring.gpg
+        #   uris:
+        #     ubuntu: https://pkgs.tailscale.com/stable/ubuntu
+        #     debian: https://pkgs.tailscale.com/stable/debian
+        #   suite: codename
+        #   components: [main]
+        #   packages: [tailscale]
+        # vscode:
+        #   key_url: https://packages.microsoft.com/keys/microsoft.asc
+        #   key_path: /etc/apt/keyrings/microsoft.gpg
+        #   uris: {default: https://packages.microsoft.com/repos/code}
+        #   suite: stable
+        #   components: [main]
+        #   packages: [code]
     flatpak:
       apps: []
+      # apps:
+      #   - com.discordapp.Discord
+      #   - com.obsproject.Studio
+      #   - org.telegram.desktop
       update: true
     binaries:
       - name: bitwarden
@@ -108,13 +153,20 @@ packages:
         - orbstack
         - syntax-highlight
         - wezterm@nightly
+        # - discord
+        # - helium-browser
+        # - obs
+        # - qbittorrent
+        # - telegram
+        # - utm
+        # - visual-studio-code
 tools:
   rust: stable
   bun: true
   bun_pkg: [skills]
   python: "3"
   go: latest
-  update: true
+  update: {rust: true, bun: true, bun_pkg: true, python: true, go: true}
 fonts:
   nerd: [GeistMono]
   update: false
@@ -125,10 +177,15 @@ dotfiles:
   macos: [git-macos, librewolf-macos, zsh]
 skills:
   - mattpocock/skills@writing-for-agents
-  - multica-ai/andrej-karpathy-skills@karpathy-guidelines
   - upstash/context7@find-docs
   - vercel-labs/skills@find-skills
-  - yamadashy/repomix@repomix-explorer
+  # - anthropics/skills@docx
+  # - anthropics/skills@pdf
+  # - anthropics/skills@pptx
+  # - astral-sh/agent-plugins@uv
+  # - blader/humanizer@humanizer
+  # - microsoft/playwright-cli@playwright-cli
+  # - pbakaus/impeccable@impeccable
 programs:
   linux:
     docker:
@@ -137,20 +194,22 @@ programs:
         driver: local
         max_size: 10m
     libvirt: {group: false}
+    tailscale: {operator: false}
 desktop:
   theme: dark
   linux:
     gnome:
+      app_indicator: true
       button_layout: ":minimize,maximize,close" # default: ":close"
       center_new_windows: true                  # default: false
       dash_to_dock: true
       extensions:
         - blur-my-shell@aunetx
-        - netspeedsimplified@prateekmedia.extension
+        - clipboard-indicator@tudmotu.com
       files:
         show_hidden_files: true
         sort_folders_first: true
-      idle: {timeout: 15m}
+      idle: {timeout: 15m, disable_ac_suspend: false}
       keyboard:
         delay: 150                     # default: 500
         repeat_interval: 20            # default: 30
