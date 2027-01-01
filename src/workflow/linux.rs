@@ -178,6 +178,15 @@ pub(super) fn programs(programs: &LinuxPrograms) -> Result<()> {
         host::require_cli("libvirt", "virsh")?;
         run("Configuring", "libvirt group membership", || host::ensure_in_group("libvirt", "libvirt"))?;
     }
+    if programs.tailscale.as_ref().is_some_and(|tailscale| tailscale.operator) {
+        host::require_cli("Tailscale", "tailscale")?;
+        run("Configuring", "Tailscale operator", || {
+            let username = host::effective_username()?;
+            let operator = format!("--operator={username}");
+            host::run("Tailscale operator", "sudo", ["tailscale", "set", &operator])?;
+            Ok(())
+        })?;
+    }
     Ok(())
 }
 
@@ -210,6 +219,10 @@ pub(super) fn desktop(config: &Config, platform: &Platform) -> Result<()> {
     let mut relogin_required = false;
     if !gnome.extensions.is_empty() {
         let outcome = run("Applying", "GNOME extensions", || gnome::apply_extensions(&gnome.extensions))?;
+        relogin_required |= outcome == gnome::Outcome::LoginRequired;
+    }
+    if gnome.app_indicator {
+        let outcome = run("Installing", "AppIndicator Support", gnome::apply_app_indicator)?;
         relogin_required |= outcome == gnome::Outcome::LoginRequired;
     }
     if gnome.dash_to_dock {

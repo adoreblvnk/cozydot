@@ -55,4 +55,14 @@ fn defaults_opt_out_privileged_groups() {
     let env = TestEnv::new();
     env.cozydot().args(["config", "get", "programs.linux.docker.group"]).assert().success().stdout("false\n");
     env.cozydot().args(["config", "get", "programs.linux.libvirt.group"]).assert().success().stdout("false\n");
+    env.cozydot().args(["config", "get", "programs.linux.tailscale.operator"]).assert().success().stdout("false\n");
+    env.cozydot().args(["config", "get", "desktop.linux.gnome.app_indicator"]).assert().success().stdout("true\n");
+    env.cozydot()
+        .args(["config", "get", "desktop.linux.gnome.idle.disable_ac_suspend"])
+        .assert()
+        .success()
+        .stdout("false\n");
+    env.cozydot().args(["config", "set", "tools.update.rust", "false"]).assert().success();
+    env.cozydot().args(["config", "get", "tools.update.rust"]).assert().success().stdout("false\n");
+    env.cozydot().args(["config", "get", "tools.update.python"]).assert().success().stdout("true\n");
 }
