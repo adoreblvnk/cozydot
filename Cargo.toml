@@ -31,7 +31,6 @@ serde_path_to_error = "0.1"
 yamlpatch = "1.33.1"
 yamlpath = "1.33.1"
 sha2 = "0.10"
-inquire = "0.9.5"
 
 [dev-dependencies]
 assert_cmd = "2"

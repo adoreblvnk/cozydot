@@ -105,3 +105,33 @@ fn update_skips_sudo_when_no_root_steps_enabled() {
 
     assert!(!sudo_calls.exists(), "update invoked sudo without root steps");
 }
+
+// failed skill installs still attempt the rest & return an error listing what failed
+#[test]
+fn apply_skills_continues_and_reports_failures() {
+    let env = TestEnv::new();
+    let bunx_calls = env.root().join("bunx-calls");
+    let script = format!(
+        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\ncase \"$*\" in *first*) exit 1 ;; esac\nexit 0\n",
+        bunx_calls.display()
+    );
+    env.mock("bunx", &script);
+    env.write_config(&MINIMAL_CONFIG.replace("skills: []", "skills: [owner/repo@first, owner/repo@second]"));
+
+    let assert = env.cozydot().args(["apply", "skills"]).assert().failure();
+    assert
+        .stderr(predicate::str::contains("failed to install skill owner/repo@first"))
+        .stderr(predicate::str::contains("failed to install skills: owner/repo@first"));
+    let calls = fs::read_to_string(bunx_calls).unwrap();
+    assert!(calls.contains("owner/repo@second"), "second skill did not run after first failed: {calls}");
+}
+
+// non-GNOME hosts pass check & warn-skip desktop instead of failing with default config
+#[test]
+#[cfg(target_os = "linux")]
+fn non_gnome_warns_and_skips_desktop() {
+    let env = TestEnv::new();
+    env.cozydot().env("XDG_CURRENT_DESKTOP", "").arg("check").assert().success();
+    let assert = env.cozydot().env("XDG_CURRENT_DESKTOP", "").args(["apply", "desktop"]).assert().success();
+    assert.stderr(predicate::str::contains("skipping desktop"));
+}

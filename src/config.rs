@@ -7,7 +7,7 @@ use regex::Regex;
 use serde::Deserialize;
 use yaml_serde::Value;
 
-use crate::platform::{Arch, DesktopKind, Distro, Platform, PlatformIdentity};
+use crate::platform::{Arch, Distro, Platform, PlatformIdentity};
 
 /// Bundled default values merged under `config.yaml`
 pub const DEFAULTS: &str = include_str!("../configs/config.yaml");
@@ -73,20 +73,6 @@ impl Config {
         // desktop
         if let Some(linux) = self.desktop.as_ref().and_then(|desktop| desktop.linux.as_ref()) {
             linux.validate()?;
-        }
-        Ok(())
-    }
-
-    /// Validate config intent that depends on the detected `platform`
-    pub fn validate_for_platform(&self, platform: &Platform) -> Result<()> {
-        let PlatformIdentity::Linux { .. } = platform.identity else { return Ok(()) };
-
-        let theme = self.desktop.as_ref().and_then(|desktop| desktop.theme);
-        let linux_desktop = self.desktop.as_ref().and_then(|desktop| desktop.linux.as_ref());
-        let has_gnome_intent = theme.is_some() || linux_desktop.is_some_and(LinuxDesktop::has_intent);
-        if platform.desktop != DesktopKind::Gnome && has_gnome_intent {
-            let detected = platform.desktop.as_str();
-            bail!("desktop.theme and desktop.linux.gnome settings require GNOME, detected {detected:?}");
         }
         Ok(())
     }

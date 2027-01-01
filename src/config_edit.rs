@@ -8,7 +8,6 @@ use yamlpatch::{Op, Patch};
 use yamlpath::{Document, Route};
 
 use crate::{
-    bundle,
     config::{self, Config},
     paths,
 };
@@ -70,7 +69,7 @@ pub(crate) fn set(key: &str, value: &str) -> Result<()> {
     };
     let user: Value = yaml_serde::from_str(&patched).with_context(|| format!("parse patched {}", path.display()))?;
     Config::from_layers(user).with_context(|| format!("set `{key}` failed, {} is unchanged", path.display()))?;
-    bundle::write_file(&paths::config_dir()?, Path::new("config.yaml"), patched.as_bytes(), 0o644)
+    paths::write_file(&paths::config_dir()?, Path::new("config.yaml"), patched.as_bytes(), 0o644)
 }
 
 // build a nested YAML block for a missing key path, eg `[a, b]` -> `{a: {b: value}}`

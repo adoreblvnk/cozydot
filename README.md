@@ -73,8 +73,6 @@ cargo install --path . --root ~/.local --locked
 ```bash
 # apply the defaults to this host
 cozydot apply
-# or start from a preset: cli, vm, none or full
-cozydot config use cli
 # change 1 setting, e.g. keep existing files instead of replacing them
 cozydot config set dotfiles.replace false
 # optional: validate config for host
@@ -95,7 +93,7 @@ rm -rf ~/.config/cozydot ~/.local/share/cozydot
 ## Usage
 
 - `cozydot apply [stage [item…]]` \
-  Applies config to the host. Stages run in order: `system`, `packages`, `tools`, `fonts`, `dotfiles`, `skills`, `programs`, `desktop`. When a stage fails, stages that depend on it are skipped & the rest still run. `apply <stage>` runs 1 stage & installs only the commands it needs (`stow`, `bunx`, `curl`, `unzip`). Only `dotfiles` & `skills` take items, such as `cozydot apply skills impeccable`. sudo is asked for only when a stage needs it.
+  Applies config to the host. Stages run in order: `system`, `packages`, `tools`, `fonts`, `dotfiles`, `programs`, `desktop`, `skills`. When a stage fails, stages that depend on it are skipped & the rest still run. `apply <stage>` runs 1 stage & installs only the commands it needs (`stow`, `bunx`, `curl`, `unzip`). Only `dotfiles` & `skills` take items, such as `cozydot apply skills impeccable`. A full run asks for sudo upfront; single-stage runs ask only when that stage needs it.
 - `cozydot check` \
   Validates `config.yaml` merged over the defaults against schema constraints & detected platform capabilities without changing system state.
 - `cozydot unlink [package…]` \
@@ -106,10 +104,6 @@ rm -rf ~/.config/cozydot ~/.local/share/cozydot
   Prints the current config, or 1 key such as `skills`.
 - `cozydot config set <key> <value>` \
   Sets 1 key in `config.yaml`, keeping comments & formatting. The value is YAML: `false`, `latest`, `[a, b]` or `null`.
-- `cozydot config create` \
-  Interactively creates `config.yaml` from bundled defaults & presets. Refuses when `config.yaml` exists or stdin is not a terminal.
-- `cozydot config use <preset>` \
-  Writes a preset as `config.yaml`: `cli` (headless), `vm` (virtual machines), `none` (blank slate) or `full` (defaults plus optional non-conflicting apps, tools, fonts & skills). Refuses when `config.yaml` exists.
 
 ### Configuration
 

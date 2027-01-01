@@ -30,24 +30,6 @@ fn check_merges_config_over_defaults() {
     env.cozydot().arg("check").assert().failure().stderr(predicate::str::contains("tools.bu"));
 }
 
-// every preset writes a valid config.yaml & config use never replaces an existing one
-#[test]
-fn config_use_writes_preset_without_overwriting() {
-    let env = TestEnv::new();
-    let config = env.root().join("cozydot/config.yaml");
-
-    for preset in ["cli", "vm", "none", "full"] {
-        env.cozydot().args(["config", "use", preset]).assert().success();
-        env.cozydot().env("XDG_CURRENT_DESKTOP", "GNOME").arg("check").assert().success();
-        fs::remove_file(&config).unwrap();
-    }
-    env.cozydot().args(["config", "use", "cli"]).assert().success();
-
-    fs::write(&config, "skills: []\n").unwrap();
-    env.cozydot().args(["config", "use", "vm"]).assert().failure().stderr(predicate::str::contains("already exists"));
-    assert_eq!(fs::read_to_string(&config).unwrap(), "skills: []\n");
-}
-
 // unlink materializes leaf symlinks & unfolded directories into regular files
 #[test]
 fn unlink_materializes_symlinks_into_standalone_files() {
